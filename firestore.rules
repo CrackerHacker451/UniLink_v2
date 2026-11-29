@@ -445,7 +445,8 @@ service cloud.firestore {
           (resource.data.ownerUid == request.auth.uid &&
            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','description','category','campus','joinPolicy','status','updatedAt','updatedBy']) &&
            ((resource.data.status in ['pending','rejected'] && request.resource.data.status == 'pending') ||
-            (resource.data.status == 'active' && request.resource.data.status == 'archived') ||
+            (resource.data.status == 'active' && request.resource.data.status == 'archived' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','updatedBy'])) ||
             (resource.data.status == 'active' && request.resource.data.status == 'active' &&
              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinPolicy','description','updatedAt','updatedBy'])))) ||
           (resource.data.status == 'active' && request.resource.data.status == 'active' && clubRole(cid) == 'admin' &&

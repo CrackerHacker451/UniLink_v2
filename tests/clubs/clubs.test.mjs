@@ -1,0 +1,108 @@
+import { after, before, beforeEach, test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, collectionGroup, doc, getDoc, getDocs, query, where, setDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+
+let env;
+const clubPath = 'clubs/test-club';
+const db = (uid, claims = {}) => env.authenticatedContext(uid, claims).firestore();
+const stamp = uid => ({ updatedBy: uid, updatedAt: serverTimestamp() });
+const club = (uid = 'owner') => ({ name: 'Robotics Club', description: 'Build robots together', category: 'Technology', campus: 'Test campus',
+  ownerUid: uid, status: 'pending', joinPolicy: 'approval', reviewNote: '', createdAt: serverTimestamp(), ...stamp(uid) });
+const member = (uid, status = 'pending', role = 'member') => ({ uid, status, role, displayName: uid,
+  createdAt: serverTimestamp(), ...stamp(uid) });
+const admin = () => db('platform', { email: 'admin@nl-lobby.app', email_verified: true });
+const memberPath = uid => clubPath + '/clubMembers/' + uid;
+const notice = uid => ({ kind: 'announcement', title: 'Welcome students', body: 'First meeting', venue: '', startsAt: null,
+  status: 'published', authorUid: uid, createdAt: serverTimestamp(), ...stamp(uid) });
+const change = (uid, path, values) => updateDoc(doc(db(uid), path), { ...values, ...stamp(uid) });
+before(async () => { env = await initializeTestEnvironment({ projectId: 'demo-unilink-clubs', firestore: {
+  rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8')
+} }); });
+after(async () => { await env?.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); });
+async function seed(status = 'active', policy = 'approval') {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, clubPath), { ...club(), status, joinPolicy: policy });
+    for (const [uid, role, state] of [['manager','admin','active'],['mod','moderator','active'],['student','member','active'],['pending','member','pending'],['banned','member','banned']])
+      await setDoc(doc(d, memberPath(uid)), member(uid, state, role));
+    await setDoc(doc(d, clubPath + '/posts/n1'), notice('owner'));
+  });
+}
+test('applications must be pending and belong to the creator; only platform admins approve', async () => {
+  const owner = db('owner');
+  await assertFails(setDoc(doc(owner, clubPath), { ...club(), status: 'active' }));
+  await assertFails(setDoc(doc(owner, clubPath), { ...club(), ownerUid: 'other' }));
+  await assertSucceeds(setDoc(doc(owner, clubPath), club()));
+  await assertFails(change('owner', clubPath, { status: 'active' }));
+  await assertFails(getDoc(doc(db('stranger'), clubPath)));
+  await assertSucceeds(updateDoc(doc(admin(), clubPath), { status: 'active', reviewNote: 'Approved', ...stamp('platform') }));
+  await assertSucceeds(getDocs(query(collection(db('stranger'), 'clubs'), where('status','==','active'))));
+  await assertFails(change('owner', clubPath, { ownerUid: 'other' }));
+  await assertFails(change('owner', clubPath, { name: 'Impersonated name' }));
+  await assertFails(change('owner', clubPath, { status: 'archived', name: 'Impersonated name' }));
+});
+test('join policy and role escalation protections', async () => {
+  await seed();
+  await assertFails(setDoc(doc(db('new'), memberPath('new')), member('new','active')));
+  await assertFails(setDoc(doc(db('new'), memberPath('new')), member('new','pending','admin')));
+  await assertSucceeds(setDoc(doc(db('new'), memberPath('new')), member('new')));
+  await assertFails(change('new', memberPath('new'), { status: 'active' }));
+  await assertFails(change('student', memberPath('student'), { role: 'admin' }));
+  await assertFails(change('manager', memberPath('student'), { role: 'admin' }));
+  await assertSucceeds(change('manager', memberPath('new'), { status: 'active' }));
+  await assertSucceeds(change('owner', memberPath('student'), { role: 'moderator' }));
+  await assertFails(change('manager', memberPath('student'), { status: 'removed', role: 'member' }));
+  await assertFails(change('banned', memberPath('banned'), { status: 'pending' }));
+  await assertSucceeds(change('owner', memberPath('banned'), { status: 'active' }));
+});
+test('open clubs allow self join; only own membership collection-group reads', async () => {
+  await seed('active','open');
+  const d = db('new');
+  await assertSucceeds(setDoc(doc(d, memberPath('new')), member('new','active')));
+  await assertSucceeds(getDocs(query(collectionGroup(d,'clubMembers'), where('uid','==','new'))));
+  await assertFails(getDocs(collectionGroup(d,'clubMembers')));
+  await assertFails(getDocs(collection(db('student'), clubPath + '/clubMembers')));
+  await assertSucceeds(getDocs(collection(db('owner'), clubPath + '/clubMembers')));
+});
+test('announcements, discussion and event registration are members-only', async () => {
+  await seed();
+  const path = clubPath + '/posts/n1';
+  await assertSucceeds(getDoc(doc(db('student'), path)));
+  for (const uid of ['stranger','pending','banned']) await assertFails(getDoc(doc(db(uid), path)));
+  await assertFails(setDoc(doc(db('student'), clubPath + '/posts/x'), notice('student')));
+  await assertSucceeds(setDoc(doc(db('mod'), clubPath + '/posts/x'), notice('mod')));
+  await assertFails(change('mod', path, { body: 'tampered' }));
+  const discussion = clubPath + '/discussion/m1';
+  const msg = uid => ({ authorUid: uid, displayName: uid, body: 'Hello!', hidden: false, createdAt: serverTimestamp(), ...stamp(uid) });
+  await assertFails(setDoc(doc(db('pending'), discussion), msg('pending')));
+  await assertSucceeds(setDoc(doc(db('student'), discussion), msg('student')));
+  await assertFails(change('student', discussion, { hidden: true, body: '' }));
+  await assertSucceeds(change('mod', discussion, { hidden: true, body: '' }));
+  const event = clubPath + '/posts/event';
+  await assertSucceeds(setDoc(doc(db('owner'), event), { ...notice('owner'), kind: 'event', venue: 'Lab', startsAt: Timestamp.fromMillis(Date.now()+3600000) }));
+  const rsvp = uid => ({ uid, displayName: uid, createdAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db('student'), event + '/rsvps/student'), rsvp('student')));
+  await assertFails(setDoc(doc(db('pending'), event + '/rsvps/pending'), rsvp('pending')));
+  await assertFails(setDoc(doc(db('student'), event + '/rsvps/pending'), rsvp('pending')));
+  await assertFails(getDocs(collection(db('student'),event + '/rsvps')));
+  await assertSucceeds(getDocs(collection(db('mod'),event + '/rsvps')));
+});
+test('suspension freezes member access and writes; only platform can restore', async () => {
+  await seed();
+  await assertSucceeds(updateDoc(doc(admin(),clubPath), { status:'suspended',reviewNote:'Review required',...stamp('platform') }));
+  await assertFails(getDoc(doc(db('student'),clubPath+'/posts/n1')));
+  await assertFails(setDoc(doc(db('owner'),clubPath+'/posts/x'),notice('owner')));
+  await assertFails(change('owner',clubPath,{status:'active'}));
+  await assertSucceeds(updateDoc(doc(admin(),clubPath),{status:'active',reviewNote:'Restored',...stamp('platform')}));
+});
+test('reports are private and only platform can resolve', async () => {
+  await seed();
+  const path = 'clubReports/r1';
+  await assertSucceeds(setDoc(doc(db('student'),path),{clubId:'test-club',reporterUid:'student',reason:'Moderation concern',status:'open',createdAt:serverTimestamp(),...stamp('student')}));
+  await assertFails(getDoc(doc(db('owner'),path)));
+  await assertSucceeds(getDoc(doc(db('student'),path)));
+  await assertFails(change('student',path,{status:'resolved'}));
+  await assertSucceeds(updateDoc(doc(admin(),path),{status:'resolved',...stamp('platform')}));
+});
