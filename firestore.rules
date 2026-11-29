@@ -394,6 +394,159 @@ service cloud.firestore {
     // World ID bookkeeping (worldPairings, worldNullifiers, worldHumanByUid) is written by the
     // server only. There is deliberately NO client rule for it: default deny applies.
 
+    // Campus Clubs: a separate, least-privilege domain. Owner is immutable and implicit.
+    function clubDoc(cid) {
+      return get(/databases/$(database)/documents/clubs/$(cid)).data;
+    }
+    function clubRole(cid) {
+      let path = /databases/$(database)/documents/clubs/$(cid)/members/$(request.auth.uid);
+      return exists(path) && get(path).data.status == 'active' ? get(path).data.role : 'none';
+    }
+    function clubOwner(cid) {
+      return isSignedIn() && clubDoc(cid).ownerUid == request.auth.uid;
+    }
+    function clubManager(cid) {
+      return isSignedIn() && (isAdmin() || clubOwner(cid) || clubRole(cid) == 'admin');
+    }
+    function clubStaff(cid) {
+      return isSignedIn() && (clubManager(cid) || clubRole(cid) == 'moderator');
+    }
+    function clubActive(cid) {
+      return clubDoc(cid).status == 'active';
+    }
+    function clubMember(cid) {
+      return isSignedIn() && (clubOwner(cid) || clubRole(cid) in ['admin', 'moderator', 'member']);
+    }
+    function clubContentReader(cid) {
+      return isSignedIn() && (isAdmin() || (clubActive(cid) && clubMember(cid)));
+    }
+    function clubText(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    function clubProfileValid(d) {
+      return d.keys().hasAll(['name','description','category','campus','ownerUid','status','joinPolicy','reviewNote','createdAt','updatedAt','updatedBy']) &&
+        d.keys().hasOnly(['name','description','category','campus','ownerUid','status','joinPolicy','reviewNote','createdAt','updatedAt','updatedBy']) &&
+        clubText(d.name, 3, 80) && clubText(d.description, 10, 1200) &&
+        clubText(d.category, 2, 40) && clubText(d.campus, 2, 100) &&
+        d.joinPolicy in ['approval','open'] && clubText(d.reviewNote, 0, 300) &&
+        d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+    }
+    match /clubs/{cid} {
+      allow read: if isSignedIn() && (resource.data.status == 'active' ||
+        resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && clubProfileValid(request.resource.data) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.status == 'pending' && request.resource.data.reviewNote == '' &&
+        request.resource.data.createdAt == request.time;
+      allow update: if isSignedIn() && clubProfileValid(request.resource.data) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        request.resource.data.createdAt == resource.data.createdAt && (
+          // An owner cannot approve a club, lift a suspension, or change its recorded reviewer note.
+          (resource.data.ownerUid == request.auth.uid &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','description','category','campus','joinPolicy','status','updatedAt','updatedBy']) &&
+           ((resource.data.status in ['pending','rejected'] && request.resource.data.status == 'pending') ||
+            (resource.data.status == 'active' && request.resource.data.status == 'archived') ||
+            (resource.data.status == 'active' && request.resource.data.status == 'active' &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinPolicy','description','updatedAt','updatedBy'])))) ||
+          (resource.data.status == 'active' && request.resource.data.status == 'active' && clubRole(cid) == 'admin' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinPolicy','description','updatedAt','updatedBy'])) ||
+          (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewNote','updatedAt','updatedBy']) &&
+           ((resource.data.status == 'pending' && request.resource.data.status in ['active','rejected']) ||
+            (resource.data.status == 'active' && request.resource.data.status in ['suspended','archived']) ||
+            (resource.data.status in ['suspended','archived'] && request.resource.data.status == 'active')))
+        );
+      // No recursive deletion or client ownership transfer.
+      allow delete: if false;
+
+      match /members/{uid} {
+        function validMember(d) {
+          return d.keys().hasAll(['uid','displayName','role','status','createdAt','updatedAt','updatedBy']) &&
+            d.keys().hasOnly(['uid','displayName','role','status','createdAt','updatedAt','updatedBy']) &&
+            d.uid == uid && clubText(d.displayName, 1, 100) &&
+            d.role in ['member','moderator','admin'] &&
+            d.status in ['pending','active','rejected','removed','banned','left'] &&
+            (d.status == 'active' || d.role == 'member') &&
+            d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+        }
+        allow get: if isSignedIn() && (request.auth.uid == uid || clubManager(cid));
+        allow list: if clubManager(cid);
+        allow create: if isSignedIn() && clubActive(cid) && uid == request.auth.uid &&
+          !clubOwner(cid) && validMember(request.resource.data) &&
+          request.resource.data.role == 'member' &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.status == (clubDoc(cid).joinPolicy == 'open' ? 'active' : 'pending');
+        allow update: if isSignedIn() && clubActive(cid) && validMember(request.resource.data) &&
+          uid != clubDoc(cid).ownerUid &&
+          request.resource.data.createdAt == resource.data.createdAt && (
+            (uid == request.auth.uid &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','role','displayName','updatedAt','updatedBy']) &&
+             request.resource.data.role == 'member' &&
+             ((resource.data.status in ['active','pending'] && request.resource.data.status == 'left') ||
+              (resource.data.status == 'left' && request.resource.data.status == (clubDoc(cid).joinPolicy == 'open' ? 'active' : 'pending')))) ||
+            (uid != request.auth.uid && request.resource.data.displayName == resource.data.displayName &&
+             (isAdmin() || clubOwner(cid) ||
+              (clubRole(cid) == 'admin' && resource.data.role == 'member' && request.resource.data.role == 'member' &&
+               resource.data.status != 'banned')) &&
+             ((resource.data.status == 'pending' && request.resource.data.status in ['active','rejected'] && request.resource.data.role == 'member') ||
+              (resource.data.status == 'active' && request.resource.data.status in ['active','removed','banned']) ||
+              (resource.data.status in ['rejected','removed','banned'] && request.resource.data.status == 'active' && request.resource.data.role == 'member')))
+          );
+        allow delete: if false;
+      }
+
+      match /posts/{pid} {
+        function validClubPost(d) {
+          return d.keys().hasAll(['kind','title','body','venue','startsAt','status','authorUid','createdAt','updatedAt','updatedBy']) &&
+            d.keys().hasOnly(['kind','title','body','venue','startsAt','status','authorUid','createdAt','updatedAt','updatedBy']) &&
+            d.kind in ['announcement','event'] && clubText(d.title, 3, 120) && clubText(d.body, 1, 2000) &&
+            clubText(d.venue, 0, 200) &&
+            ((d.kind == 'announcement' && d.startsAt == null && d.venue == '') ||
+             (d.kind == 'event' && d.startsAt is timestamp && d.venue.size() > 0)) &&
+            d.status in ['published','cancelled'] && d.updatedAt == request.time &&
+            d.updatedBy == request.auth.uid;
+        }
+        allow read: if clubContentReader(cid);
+        allow create: if clubActive(cid) && clubStaff(cid) && validClubPost(request.resource.data) &&
+          request.resource.data.authorUid == request.auth.uid && request.resource.data.createdAt == request.time &&
+          request.resource.data.status == 'published' &&
+          (request.resource.data.kind != 'event' || request.resource.data.startsAt > request.time);
+        allow update: if clubActive(cid) && clubStaff(cid) && validClubPost(request.resource.data) &&
+          (clubManager(cid) || resource.data.authorUid == request.auth.uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','body','venue','startsAt','status','updatedAt','updatedBy']) &&
+          resource.data.status == 'published';
+        allow delete: if false;
+
+        match /rsvps/{uid} {
+          function rsvpOpen() {
+            let post = get(/databases/$(database)/documents/clubs/$(cid)/posts/$(pid)).data;
+            return post.kind == 'event' && post.status == 'published' && post.startsAt > request.time;
+          }
+          allow get: if clubContentReader(cid) && (request.auth.uid == uid || clubStaff(cid));
+          allow list: if clubContentReader(cid) && clubStaff(cid);
+          allow create: if clubActive(cid) && clubMember(cid) && request.auth.uid == uid &&
+            rsvpOpen() && request.resource.data.keys().hasOnly(['uid','displayName','createdAt']) &&
+            request.resource.data.uid == uid && clubText(request.resource.data.displayName, 1, 100) &&
+            request.resource.data.createdAt == request.time;
+          allow delete: if clubActive(cid) && clubMember(cid) && request.auth.uid == uid && rsvpOpen();
+          allow update: if false;
+        }
+      }
+    }
+
+    // Private reports: reporter and platform admins only.
+    match /clubReports/{rid} {
+      allow read: if isSignedIn() && (resource.data.reporterUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.keys().hasOnly(['clubId','reporterUid','reason','status','createdAt','updatedAt','updatedBy']) &&
+        request.resource.data.reporterUid == request.auth.uid && request.resource.data.updatedBy == request.auth.uid &&
+        request.resource.data.clubId is string && clubActive(request.resource.data.clubId) &&
+        clubText(request.resource.data.reason, 10, 1000) && request.resource.data.status == 'open' &&
+        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin() && resource.data.status == 'open' && request.resource.data.status == 'resolved' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','updatedBy']) &&
+        request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
     // Token Transfers
     match /token_transfers/{transferId} {
       allow read: if isAuthenticated() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());

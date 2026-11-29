@@ -141,6 +141,8 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupClickListeners() {
+        binding.btnCampusClubs.setOnClickListener { navigateTo(ClubsActivity::class.java, it) }
+
         binding.btnSparklesHighlights.setOnClickListener {
             HapticUtils.playSelection(it)
             showCampusDashboardSheet()
