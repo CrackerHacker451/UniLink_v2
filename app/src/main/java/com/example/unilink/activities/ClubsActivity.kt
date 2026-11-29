@@ -130,12 +130,16 @@ private class ClubWrites(private val uid: String) {
     val query = remember(tab, uid, platform, selected) {
         if (selected != null) null else when (tab) {
             "Hosted" -> clubs.whereEqualTo("ownerUid", uid).limit(100)
+            "Joined" -> null
             "Review" -> if (platform) clubs.whereEqualTo("status", "pending").limit(100) else null
             "All clubs" -> if (platform) clubs.limit(100) else null
             else -> clubs.whereEqualTo("status", "active").limit(100)
         }
     }
     val rows = observeRows(query)
+    val joinedRows = observeRows(remember(uid, tab, selected) {
+        if (tab == "Joined" && selected == null) db.collectionGroup("clubMembers").whereEqualTo("uid", uid).limit(100) else null
+    })
     val reports = observeRows(remember(platform, tab, selected) {
         if (platform && tab == "Reports" && selected == null) db.collection("clubReports").whereEqualTo("status", "open").limit(100) else null
     })
@@ -159,11 +163,28 @@ private class ClubWrites(private val uid: String) {
             if (selectedId != null) {
                 ClubWorkspace(clubs.document(selectedId), uid, displayName, platform, writes, db, busy, submit)
             } else {
-                val tabs = listOf("Discover", "Hosted") + if (platform) listOf("Review", "All clubs", "Reports") else emptyList()
+                val tabs = listOf("Discover", "Joined", "Hosted") + if (platform) listOf("Review", "All clubs", "Reports") else emptyList()
                 ScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), edgePadding = 12.dp) {
                     tabs.forEach { name -> Tab(selected = tab == name, onClick = { tab = name; search = "" }, text = { Text(name) }) }
                 }
-                if (tab == "Reports" && platform) {
+                if (tab == "Joined") {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("Your memberships", style = MaterialTheme.typography.headlineSmall); LoadStatus(joinedRows, "You have not joined a club yet.") }
+                        items(joinedRows.docs, key = { it.reference.path }) { membership ->
+                            val parent = membership.reference.parent.parent
+                            val club = observeDoc(parent)
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(club.doc.str("name").ifBlank { "Club unavailable" }, style = MaterialTheme.typography.titleLarge)
+                                    Text(membership.label("status") + " · " + membership.label("role"))
+                                    if (parent != null && club.doc?.exists() == true) {
+                                        TextButton(onClick = { selected = parent.id }) { Text("Open club") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (tab == "Reports" && platform) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { LoadStatus(reports, "No open reports.") }
                         items(reports.docs, key = { it.id }) { report ->
@@ -231,7 +252,7 @@ private class ClubWrites(private val uid: String) {
     writes: ClubWrites, db: FirebaseFirestore, busy: Boolean, submit: (Task<Void>, String) -> Unit) {
     val current = observeDoc(ref)
     val club = current.doc
-    val memberRef = remember(ref, uid) { ref.collection("members").document(uid) }
+    val memberRef = remember(ref, uid) { ref.collection("clubMembers").document(uid) }
     val membership = observeDoc(memberRef)
     val member = membership.doc
     val owner = club.str("ownerUid") == uid
@@ -241,9 +262,13 @@ private class ClubWrites(private val uid: String) {
     val staff = manager || role == "moderator"
     val joined = owner || role.isNotBlank()
     val content = platform || (active && joined)
-    val members = observeRows(remember(ref, manager) { if (manager) ref.collection("members").limit(200) else null })
+    val members = observeRows(remember(ref, manager) { if (manager) ref.collection("clubMembers").limit(200) else null })
     val posts = observeRows(remember(ref, content) { if (content) ref.collection("posts").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null })
     var panel by remember(ref) { mutableStateOf("Overview") }
+    val discussion = observeRows(remember(ref, content, panel) {
+        if (content && panel == "Discussion") ref.collection("discussion").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null
+    })
+    var discussionText by remember(ref) { mutableStateOf("") }
     var edit by remember(ref) { mutableStateOf(false) }
     var report by remember(ref) { mutableStateOf(false) }
     var postKind by remember(ref) { mutableStateOf<String?>(null) }
@@ -256,7 +281,7 @@ private class ClubWrites(private val uid: String) {
     if (current.error != null || club == null || !club.exists()) {
         Text(current.error ?: "Club unavailable.", Modifier.padding(20.dp)); return
     }
-    val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events") else emptyList()) + (if (manager) listOf("Members") else emptyList())
+    val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Discussion") else emptyList()) + (if (manager) listOf("Members") else emptyList())
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = panels.indexOf(panel).coerceAtLeast(0), edgePadding = 8.dp) {
             panels.forEach { name -> Tab(selected = name == panel, onClick = { panel = name }, text = { Text(name) }) }
@@ -265,7 +290,7 @@ private class ClubWrites(private val uid: String) {
             item {
                 Text(club.str("name"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(club.str("category") + " · " + club.str("campus"))
-                Text(club.label("status") + " · " + if (owner) "Owner" else if (platform) "Platform admin" else member.label("status").ifBlank { "Visitor" },
+                Text(club.label("status") + " · " + if (owner) "Owner" else if (platform) "Platform admin" else if (joined) member.label("role") else member.label("status").ifBlank { "Visitor" },
                     color = MaterialTheme.colorScheme.primary)
             }
             if (panel == "Overview" || panel !in panels) {
@@ -327,6 +352,37 @@ private class ClubWrites(private val uid: String) {
                             Text(m.id, style = MaterialTheme.typography.bodySmall)
                             if (active && m.id != uid && (platform || owner || (m.str("role") == "member" && m.str("status") != "banned"))) {
                                 OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Text("Manage member") }
+                            }
+                        }
+                    }
+                }
+            }
+            if (panel == "Discussion" && content) {
+                item {
+                    Text("Members-only discussion", style = MaterialTheme.typography.titleLarge)
+                    if (active && joined) {
+                        OutlinedTextField(discussionText, { discussionText = it.take(2000) }, label = { Text("Write a message") }, modifier = Modifier.fillMaxWidth())
+                        Button(enabled = !busy && discussionText.isNotBlank(), onClick = {
+                            val body = discussionText.trim()
+                            discussionText = ""
+                            submit(ref.collection("discussion").document().set(writes.stamp() + mapOf(
+                                "authorUid" to uid, "displayName" to displayName, "body" to body,
+                                "hidden" to false, "createdAt" to FieldValue.serverTimestamp())), "Message posted.")
+                        }) { Text("Send") }
+                    }
+                    LoadStatus(discussion, "No messages yet.")
+                }
+                items(discussion.docs, key = { it.id }) { msg ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(msg.str("displayName"), fontWeight = FontWeight.Bold)
+                            Text(if (msg.getBoolean("hidden") == true) "Message removed by a moderator." else msg.str("body"))
+                            if (active && staff && msg.getBoolean("hidden") != true) {
+                                TextButton(enabled = !busy, onClick = {
+                                    ask("Remove this message from the club discussion?") {
+                                        submit(writes.update(msg.reference, mapOf("hidden" to true, "body" to "")), "Message removed.")
+                                    }
+                                }) { Text("Remove message") }
                             }
                         }
                     }

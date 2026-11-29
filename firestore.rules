@@ -399,8 +399,8 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/clubs/$(cid)).data;
     }
     function clubRole(cid) {
-      let path = /databases/$(database)/documents/clubs/$(cid)/members/$(request.auth.uid);
-      return exists(path) && get(path).data.status == 'active' ? get(path).data.role : 'none';
+      let memberPath = /databases/$(database)/documents/clubs/$(cid)/clubMembers/$(request.auth.uid);
+      return exists(memberPath) && get(memberPath).data.status == 'active' ? get(memberPath).data.role : 'none';
     }
     function clubOwner(cid) {
       return isSignedIn() && clubDoc(cid).ownerUid == request.auth.uid;
@@ -458,7 +458,7 @@ service cloud.firestore {
       // No recursive deletion or client ownership transfer.
       allow delete: if false;
 
-      match /members/{uid} {
+      match /clubMembers/{uid} {
         function validMember(d) {
           return d.keys().hasAll(['uid','displayName','role','status','createdAt','updatedAt','updatedBy']) &&
             d.keys().hasOnly(['uid','displayName','role','status','createdAt','updatedAt','updatedBy']) &&
@@ -491,6 +491,22 @@ service cloud.firestore {
               (resource.data.status == 'active' && request.resource.data.status in ['active','removed','banned']) ||
               (resource.data.status in ['rejected','removed','banned'] && request.resource.data.status == 'active' && request.resource.data.role == 'member')))
           );
+        allow delete: if false;
+      }
+
+      match /discussion/{mid} {
+        allow read: if clubContentReader(cid);
+        allow create: if clubActive(cid) && clubMember(cid) &&
+          request.resource.data.keys().hasOnly(['authorUid','displayName','body','hidden','createdAt','updatedAt','updatedBy']) &&
+          request.resource.data.authorUid == request.auth.uid &&
+          clubText(request.resource.data.displayName, 1, 100) && clubText(request.resource.data.body, 1, 2000) &&
+          request.resource.data.hidden == false && request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+        // Hiding is irreversible from the client; no one can impersonate or rewrite another author.
+        allow update: if clubActive(cid) && clubStaff(cid) && resource.data.hidden == false &&
+          request.resource.data.hidden == true && request.resource.data.body == '' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden','body','updatedAt','updatedBy']) &&
+          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
         allow delete: if false;
       }
 
@@ -531,6 +547,11 @@ service cloud.firestore {
           allow update: if false;
         }
       }
+    }
+
+    // Collection-group query permits students to find only their own membership records.
+    match /{prefix=**}/clubMembers/{memberId} {
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 
     // Private reports: reporter and platform admins only.
