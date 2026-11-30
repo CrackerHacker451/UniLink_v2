@@ -5,6 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -276,6 +283,14 @@ private class ClubWrites(private val uid: String) {
     val resources = observeRows(remember(ref, content, panel) {
         if (content && panel == "Resources") ref.collection("resources").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null
     })
+    val ledger = observeRows(remember(ref, manager, panel) {
+        if (manager && panel == "Finance") ref.collection("ledger").orderBy("createdAt", Query.Direction.DESCENDING).limit(200) else null
+    })
+    val insightMembers = observeRows(remember(ref, manager, panel) {
+        if (manager && panel == "Insights") ref.collection("clubMembers").limit(200) else null
+    })
+    var financeForm by remember(ref) { mutableStateOf(false) }
+    var membershipCard by remember(ref) { mutableStateOf(false) }
     var resourceForm by remember(ref) { mutableStateOf(false) }
     var editingResource by remember(ref) { mutableStateOf<DocumentSnapshot?>(null) }
     var upcomingOnly by remember(ref) { mutableStateOf(true) }
@@ -292,7 +307,7 @@ private class ClubWrites(private val uid: String) {
     if (current.error != null || club == null || !club.exists()) {
         Text(current.error ?: "Club unavailable.", Modifier.padding(20.dp)); return
     }
-    val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Resources", "Discussion") else emptyList()) + (if (manager) listOf("Members") else emptyList())
+    val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Resources", "Discussion") else emptyList()) + (if (manager) listOf("Members", "Finance", "Insights") else emptyList())
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = panels.indexOf(panel).coerceAtLeast(0), edgePadding = 8.dp) {
             panels.forEach { name -> Tab(selected = name == panel, onClick = { panel = name }, text = { Text(name) }) }
@@ -308,6 +323,7 @@ private class ClubWrites(private val uid: String) {
                 item {
                     Text(club.str("description"))
                     Text("Membership: " + club.label("joinPolicy"))
+                    if (active && joined) OutlinedButton(onClick = { membershipCard = true }) { Text("Digital membership card") }
                     if ((owner || platform) && club.str("reviewNote").isNotBlank()) Text("Review note: " + club.str("reviewNote"))
                     if (active && !owner && !membership.loading && membership.error == null) {
                         when (member.str("status")) {
@@ -370,6 +386,46 @@ private class ClubWrites(private val uid: String) {
                             if (active && m.id != uid && (platform || owner || (m.str("role") == "member" && m.str("status") != "banned"))) {
                                 OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Text("Manage member") }
                             }
+                        }
+                    }
+                }
+            }
+            if (panel == "Insights" && manager) {
+                item {
+                    Text("Club insights", style = MaterialTheme.typography.titleLarge)
+                    Text("Statistics from loaded records, not lifetime analytics.")
+                    LoadStatus(insightMembers, "No membership records.")
+                    Text("Active members (excluding owner): " + insightMembers.docs.count { it.str("status") == "active" })
+                    Text("Pending applications: " + insightMembers.docs.count { it.str("status") == "pending" })
+                    Text("Published announcements: " + posts.docs.count { it.str("kind") == "announcement" && it.str("status") == "published" })
+                    Text("Upcoming events: " + posts.docs.count { it.str("kind") == "event" && it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true })
+                    Text("Limits: 200 membership records and 100 posts. Inactive club content may be unavailable.")
+                }
+            }
+            if (panel == "Finance" && manager) {
+                val validEntries = ledger.docs.filter { it.getBoolean("voided") != true }
+                val income = validEntries.filter { it.str("kind") == "income" }.sumOf { it.getLong("paise") ?: 0L }
+                val expense = validEntries.filter { it.str("kind") == "expense" }.sumOf { it.getLong("paise") ?: 0L }
+                item {
+                    Text("Club budget ledger", style = MaterialTheme.typography.titleLarge)
+                    Text("Income " + rupees(income) + "  ·  Expenses " + rupees(expense))
+                    Text("Net recorded: " + rupees(income - expense), fontWeight = FontWeight.Bold)
+                    Text("Totals cover up to 200 loaded entries. No payments are processed.")
+                    if (active) Button(enabled = !busy, onClick = { financeForm = true }) { Text("Record transaction") }
+                    LoadStatus(ledger, "No ledger entries.")
+                }
+                items(ledger.docs, key = { it.id }) { entry ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(entry.str("title"), fontWeight = FontWeight.Bold)
+                            Text(entry.label("kind") + " · " + rupees(entry.getLong("paise") ?: 0L))
+                            Text(entry.str("note"))
+                            if (entry.getBoolean("voided") == true) Text("Voided")
+                            else if (active) TextButton(enabled = !busy, onClick = {
+                                ask("Void this entry? It will remain in the record.") {
+                                    submit(writes.update(entry.reference, mapOf("voided" to true)), "Entry voided.")
+                                }
+                            }) { Text("Void entry") }
                         }
                     }
                 }
@@ -473,6 +529,12 @@ private class ClubWrites(private val uid: String) {
                 }
             }
         }
+    }
+    if (membershipCard && active && joined) MembershipCard(ref.id, club.str("name"), uid, displayName, if (owner) "Owner" else role) { membershipCard = false }
+    if (financeForm) FinanceForm({ financeForm = false }) { values ->
+        financeForm = false
+        submit(ref.collection("ledger").document().set(values + writes.stamp() + mapOf(
+            "authorUid" to uid, "createdAt" to FieldValue.serverTimestamp(), "voided" to false)), "Ledger entry recorded.")
     }
     if (resourceForm) ResourceForm(editingResource, { resourceForm = false; editingResource = null }) { values ->
         val existing = editingResource
@@ -608,6 +670,37 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
             submit(task, if (going) "RSVP cancelled." else "RSVP confirmed.")
         }) { Text(if (going) "Cancel RSVP" else "RSVP · I'm going") }
     }
+    val clubId = post.reference.parent.parent?.id.orEmpty()
+    var scanUid by remember(post.id) { mutableStateOf<String?>(null) }
+    var scanError by remember(post.id) { mutableStateOf("") }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents
+        if (raw != null) {
+            val parts = raw.split('|')
+            if (parts.size == 3 && parts[0] == "UNILINK-CLUB-V1" && parts[1] == clubId &&
+                parts[2].length in 1..128 && parts[2].none { it == '/' || it == '|' } && parts[2] !in listOf(".", "..")) {
+                scanUid = parts[2]; scanError = ""
+            } else scanError = "Not a valid membership card for this club."
+        }
+    }
+    val scanned = observeDoc(remember(post.reference, scanUid) { scanUid?.let { post.reference.collection("rsvps").document(it) } })
+    if (staff && active && started && post.str("status") == "published") {
+        OutlinedButton(enabled = !busy, onClick = {
+            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan club membership card").setBeepEnabled(false))
+        }) { Text("Scan member QR") }
+        if (scanError.isNotBlank()) Text(scanError, color = MaterialTheme.colorScheme.error)
+        scanUid?.let { attendeeUid ->
+            AlertDialog(onDismissRequest = { scanUid = null }, title = { Text("Confirm check-in") },
+                text = { Text(if (scanned.loading) "Checking RSVP…" else if (scanned.doc?.exists() == true)
+                    "Registered attendee: " + scanned.doc.str("displayName") + ". Confirm identity in person; QR codes can be copied."
+                    else "No accessible RSVP for this member.") },
+                confirmButton = { Button(enabled = !busy && scanned.doc?.exists() == true, onClick = {
+                    scanUid = null
+                    submit(post.reference.collection("attendance").document(attendeeUid).set(mapOf(
+                        "uid" to attendeeUid, "status" to "present", "updatedBy" to uid, "updatedAt" to FieldValue.serverTimestamp())), "Check-in recorded.")
+                }) { Text("Mark present") } }, dismissButton = { TextButton(onClick = { scanUid = null }) { Text("Cancel") } })
+        }
+    }
     if (staff) {
         TextButton(onClick = { show = !show }) { Text(if (show) "Hide attendee list" else "View RSVPs") }
         if (show) {
@@ -648,4 +741,45 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
             Text("Only share links you are authorized to distribute. Files remain hosted by the external provider.")
         } }, confirmButton = { Button(enabled = valid, onClick = { save(mapOf("title" to title.trim(), "description" to description.trim(), "url" to url.trim())) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+}
+
+private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(java.math.BigDecimal.valueOf(paise, 2))
+
+@Composable private fun FinanceForm(dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
+    var kind by remember { mutableStateOf("expense") }
+    var title by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    val paise = try { java.math.BigDecimal(amount.trim()).movePointRight(2).longValueExact() } catch (_: Exception) { 0L }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Record club transaction") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("Income") })
+                FilterChip(selected = kind == "expense", onClick = { kind = "expense" }, label = { Text("Expense") })
+            }
+            OutlinedTextField(title, { title = it.take(120) }, label = { Text("Purpose") })
+            OutlinedTextField(amount, { amount = it.take(12) }, label = { Text("Amount (INR)") }, singleLine = true)
+            OutlinedTextField(note, { note = it.take(500) }, label = { Text("Reference or note (no bank details)") })
+        } }, confirmButton = { Button(enabled = title.trim().length in 3..120 && paise in 1L..100000000L,
+            onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "paise" to paise, "note" to note.trim())) }) { Text("Record") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+}
+
+@Composable private fun MembershipCard(clubId: String, clubName: String, uid: String, name: String, role: String, dismiss: () -> Unit) {
+    val bitmap = remember(clubId, uid) {
+        try {
+            val matrix = QRCodeWriter().encode("UNILINK-CLUB-V1|" + clubId + "|" + uid, BarcodeFormat.QR_CODE, 420, 420)
+            val pixels = IntArray(420 * 420) { index -> if (matrix[index % 420, index / 420]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            android.graphics.Bitmap.createBitmap(pixels, 420, 420, android.graphics.Bitmap.Config.ARGB_8888)
+        } catch (_: Exception) { null }
+    }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Membership card") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(clubName, style = MaterialTheme.typography.titleLarge)
+            Text(name, fontWeight = FontWeight.Bold)
+            Text(role.replaceFirstChar { it.uppercase() })
+            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Club membership QR code", modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+            else Text("QR unavailable")
+            Text("For staff-assisted check-in. Contains your club and account ID; do not share publicly. Not an official university ID or proof of identity.")
+        } }, confirmButton = { TextButton(onClick = dismiss) { Text("Close") } })
 }

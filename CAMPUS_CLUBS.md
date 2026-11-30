@@ -37,3 +37,6 @@ The Campus Clubs validation workflow runs the Firestore emulator suite and Andro
 
 ## Clubs enhancements
 Club staff may publish, edit and archive HTTPS resource links (no file storage or external permissions are provided by UniLink). The event list includes an upcoming filter and staff-recorded present/absent attendance after event start, limited to existing RSVPs. Students see only their own attendance. The roster supports server-side status filters and local name/ID search over up to 200 loaded results. Attendance is manual, not QR verified. An existing Projects screen binding error was fixed by restoring Hackathons and Team squads buttons.
+
+## Membership cards, QR check-in and club finances
+Members can display a QR containing their club/account IDs. Staff scan it, check the event RSVP and confirm identity in person before marking attendance; copied codes are possible. Managers can record INR income/expenses as integer paise, and void rather than overwrite entries. No payment processing. Insights and ledger totals are limited to loaded records. QR scanning requires camera access; test on a real device. Elections, certificates, official faculty verification, branding uploads and notification fanout remain separate future work.
