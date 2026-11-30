@@ -161,6 +161,7 @@ private class ClubWrites(private val uid: String) {
     var search by rememberSaveable(uid) { mutableStateOf("") }
     var create by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
+    val context = LocalContext.current
     var busy by remember(uid) { mutableStateOf(false) }
     var failed by remember(uid) { mutableStateOf(false) }
     val submit: (Task<Void>, String) -> Unit = { task, success ->
@@ -170,8 +171,17 @@ private class ClubWrites(private val uid: String) {
         task.addOnCompleteListener {
             busy = false
             failed = !it.isSuccessful
-            if (!it.isSuccessful) android.util.Log.w("CampusClubs", "Write failed", it.exception)
+            if (!it.isSuccessful) {
+                android.util.Log.w("CampusClubs", "Write failed", it.exception)
+                android.widget.Toast.makeText(context, clubError(it.exception), android.widget.Toast.LENGTH_LONG).show()
+            }
             feedback = if (it.isSuccessful) success else clubError(it.exception)
+        }
+    }
+    LaunchedEffect(busy) {
+        if (busy) {
+            kotlinx.coroutines.delay(10000)
+            if (busy) feedback = "Waiting for Firebase confirmation. Keep your internet connected; do not submit again."
         }
     }
     val query = remember(tab, uid, platform, selected) {
@@ -294,10 +304,10 @@ private class ClubWrites(private val uid: String) {
             }
         }
     }
-    if (create) ClubForm(null, false, { create = false }) { values ->
-        create = false
-        submit(writes.createClub(clubs.document(), values), "Application submitted for platform review.")
-        tab = "Hosted"
+    if (create) ClubForm(null, false, busy, { create = false }) { values ->
+        val task = writes.createClub(clubs.document(), values)
+        task.addOnSuccessListener { create = false; tab = "Hosted" }
+        submit(task, "Application submitted for platform review.")
     }
 }
 
@@ -623,10 +633,11 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                         OutlinedTextField(discussionText, { discussionText = it.take(2000) }, label = { Text("Write a message") }, modifier = Modifier.fillMaxWidth())
                         Button(enabled = !busy && discussionText.isNotBlank(), onClick = {
                             val body = discussionText.trim()
-                            discussionText = ""
-                            submit(ref.collection("discussion").document().set(writes.stamp() + mapOf(
+                            val task = ref.collection("discussion").document().set(writes.stamp() + mapOf(
                                 "authorUid" to uid, "displayName" to displayName, "body" to body,
-                                "hidden" to false, "createdAt" to FieldValue.serverTimestamp())), "Message posted.")
+                                "hidden" to false, "createdAt" to FieldValue.serverTimestamp()))
+                            task.addOnSuccessListener { if (discussionText.trim() == body) discussionText = "" }
+                            submit(task, "Message posted.")
                         }) { Text("Send") }
                     }
                     LoadStatus(discussion, "No messages yet.")
@@ -685,40 +696,45 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
         }
     }
     if (membershipCard && active && joined) MembershipCard(ref.id, club.str("name"), uid, displayName, if (owner) "Owner" else role) { membershipCard = false }
-    if (financeForm) FinanceForm({ financeForm = false }) { values ->
-        financeForm = false
-        submit(ref.collection("ledger").document().set(values + writes.stamp() + mapOf(
-            "authorUid" to uid, "createdAt" to FieldValue.serverTimestamp(), "voided" to false)), "Ledger entry recorded.")
+    if (financeForm && active && manager) FinanceForm(busy, { financeForm = false }) { values ->
+        val task = ref.collection("ledger").document().set(values + writes.stamp() + mapOf(
+            "authorUid" to uid, "createdAt" to FieldValue.serverTimestamp(), "voided" to false))
+        task.addOnSuccessListener { financeForm = false }
+        submit(task, "Ledger entry recorded.")
     }
-    if (resourceForm) ResourceForm(editingResource, { resourceForm = false; editingResource = null }) { values ->
+    if (resourceForm && active && staff) ResourceForm(editingResource, busy, { resourceForm = false; editingResource = null }) { values ->
         val existing = editingResource
-        resourceForm = false; editingResource = null
-        if (existing == null) submit(ref.collection("resources").document().set(values + writes.stamp() + mapOf("authorUid" to uid, "status" to "published", "createdAt" to FieldValue.serverTimestamp())), "Resource added.")
-        else submit(writes.update(existing.reference, values), "Resource updated.")
+        val task = if (existing == null) ref.collection("resources").document().set(values + writes.stamp() + mapOf("authorUid" to uid, "status" to "published", "createdAt" to FieldValue.serverTimestamp()))
+            else writes.update(existing.reference, values)
+        task.addOnSuccessListener { resourceForm = false; editingResource = null }
+        submit(task, if (existing == null) "Resource added." else "Resource updated.")
     }
-    if (edit) ClubForm(club, active, { edit = false }) { values ->
-        edit = false
+    if (edit && ((owner && club.str("status") in listOf("pending", "rejected", "active")) || (active && role == "admin"))) ClubForm(club, active, busy, { edit = false }) { values ->
         val data = if (active) values.filterKeys { it in listOf("description", "joinPolicy") } else values + ("status" to "pending")
-        submit(writes.update(ref, data), "Club settings saved.")
+        val task = writes.update(ref, data)
+        task.addOnSuccessListener { edit = false }
+        submit(task, "Club settings saved.")
     }
-    if (report) TextEntry("Report club", "Reason (10–1000 characters)", 10, 1000, { report = false }) { reason ->
-        report = false
-        submit(db.collection("clubReports").document().set(writes.stamp() + mapOf("clubId" to ref.id, "reporterUid" to uid,
-            "reason" to reason, "status" to "open", "createdAt" to FieldValue.serverTimestamp())), "Report submitted privately.")
+    if (report && active && !owner) TextEntry("Report club", "Reason (10–1000 characters)", 10, 1000, busy, { report = false }) { reason ->
+        val task = db.collection("clubReports").document().set(writes.stamp() + mapOf("clubId" to ref.id, "reporterUid" to uid,
+            "reason" to reason, "status" to "open", "createdAt" to FieldValue.serverTimestamp()))
+        task.addOnSuccessListener { report = false }
+        submit(task, "Report submitted privately.")
     }
-    review?.let { status ->
-        TextEntry("Change status to " + status, "Review note (required)", 3, 300, { review = null }) { note ->
-            review = null
-            submit(writes.update(ref, mapOf("status" to status, "reviewNote" to note)), "Club moderation updated.")
+    if (platform) review?.let { status ->
+        TextEntry("Change status to " + status, "Review note (required)", 3, 300, busy, { review = null }) { note ->
+            val task = writes.update(ref, mapOf("status" to status, "reviewNote" to note))
+            task.addOnSuccessListener { review = null }
+            submit(task, "Club moderation updated.")
         }
     }
-    postKind?.let { kind ->
-        PostForm(kind, editingPost, { postKind = null; editingPost = null }) { values ->
+    if (active && staff) postKind?.let { kind ->
+        PostForm(kind, editingPost, busy, { postKind = null; editingPost = null }) { values ->
             val existing = editingPost
-            postKind = null; editingPost = null
             val data = values.filterValues { it != null }.mapValues { it.value!! }
-            if (existing == null) submit(writes.post(ref.collection("posts").document(), values), "Published.")
-            else submit(writes.update(existing.reference, data), "Content updated.")
+            val task = if (existing == null) writes.post(ref.collection("posts").document(), values) else writes.update(existing.reference, data)
+            task.addOnSuccessListener { postKind = null; editingPost = null }
+            submit(task, if (existing == null) "Published." else "Content updated.")
         }
     }
     memberAction?.let { m ->
@@ -753,14 +769,14 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
     }
 }
 
-@Composable private fun ClubForm(existing: DocumentSnapshot?, active: Boolean, dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
+@Composable private fun ClubForm(existing: DocumentSnapshot?, active: Boolean, busy: Boolean, dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
     var name by remember { mutableStateOf(existing.str("name")) }
     var description by remember { mutableStateOf(existing.str("description")) }
     var category by remember { mutableStateOf(existing.str("category")) }
     var campus by remember { mutableStateOf(existing.str("campus")) }
     var open by remember { mutableStateOf(existing.str("joinPolicy") == "open") }
     val valid = name.trim().length in 3..80 && description.trim().length in 10..1200 && category.trim().length in 2..40 && campus.trim().length in 2..100
-    AlertDialog(onDismissRequest = dismiss, title = { Text(if (existing == null) "Host a club" else "Club settings") },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (existing == null) "Host a club" else "Club settings") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it.take(80) }, label = { Text("Club name") }, enabled = !active, singleLine = true)
             OutlinedTextField(category, { category = it.take(40) }, label = { Text("Category") }, enabled = !active, singleLine = true)
@@ -769,22 +785,22 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Switch(checked = open, onCheckedChange = { open = it }); Text(if (open) "Anyone can join after club approval" else "Membership requires club approval") }
             Text("New clubs require platform approval. Approved club names and campuses are locked to prevent impersonation.")
         } },
-        confirmButton = { Button(enabled = valid, onClick = { save(mapOf("name" to name.trim(), "description" to description.trim(),
-            "category" to category.trim(), "campus" to campus.trim(), "joinPolicy" to if (open) "open" else "approval")) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        confirmButton = { Button(enabled = valid && !busy, onClick = { save(mapOf("name" to name.trim(), "description" to description.trim(),
+            "category" to category.trim(), "campus" to campus.trim(), "joinPolicy" to if (open) "open" else "approval")) }) { Text(if (busy) "Saving…" else "Save") } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
 private fun dateFormat() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { isLenient = false }
 private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.takeIf { dateFormat().format(it) == value } } catch (_: Exception) { null }
 
-@Composable private fun PostForm(kind: String, existing: DocumentSnapshot?, dismiss: () -> Unit, save: (Map<String, Any?>) -> Unit) {
+@Composable private fun PostForm(kind: String, existing: DocumentSnapshot?, busy: Boolean, dismiss: () -> Unit, save: (Map<String, Any?>) -> Unit) {
     var title by remember { mutableStateOf(existing.str("title")) }
     var body by remember { mutableStateOf(existing.str("body")) }
     var venue by remember { mutableStateOf(existing.str("venue")) }
     var time by remember { mutableStateOf(existing?.getTimestamp("startsAt")?.toDate()?.let { dateFormat().format(it) }.orEmpty()) }
     val date = if (kind == "event") parseDate(time) else null
     val valid = title.trim().length in 3..120 && body.isNotBlank() && (kind != "event" || (venue.isNotBlank() && date != null && date.after(Date())))
-    AlertDialog(onDismissRequest = dismiss, title = { Text(if (existing == null) "New " + kind else "Edit " + kind) },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (existing == null) "New " + kind else "Edit " + kind) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") })
             OutlinedTextField(body, { body = it.take(2000) }, label = { Text("Details") }, minLines = 3)
@@ -793,17 +809,17 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
                 OutlinedTextField(time, { time = it.take(16) }, label = { Text("YYYY-MM-DD HH:mm") }, singleLine = true)
                 Text("Enter the time in your device's local timezone. Events must be in the future.", style = MaterialTheme.typography.bodySmall)
             }
-        } }, confirmButton = { Button(enabled = valid, onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "body" to body.trim(),
-            "venue" to if (kind == "event") venue.trim() else "", "startsAt" to date?.let { Timestamp(it) })) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        } }, confirmButton = { Button(enabled = valid && !busy, onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "body" to body.trim(),
+            "venue" to if (kind == "event") venue.trim() else "", "startsAt" to date?.let { Timestamp(it) })) }) { Text(if (busy) "Saving…" else "Save") } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
-@Composable private fun TextEntry(title: String, label: String, min: Int, max: Int, dismiss: () -> Unit, save: (String) -> Unit) {
+@Composable private fun TextEntry(title: String, label: String, min: Int, max: Int, busy: Boolean, dismiss: () -> Unit, save: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(title) },
         text = { OutlinedTextField(text, { text = it.take(max) }, label = { Text(label) }, minLines = 3) },
-        confirmButton = { Button(enabled = text.trim().length in min..max, onClick = { save(text.trim()) }) { Text("Submit") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        confirmButton = { Button(enabled = !busy && text.trim().length in min..max, onClick = { save(text.trim()) }) { Text(if (busy) "Saving…" else "Submit") } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
 @Composable private fun EventRsvp(post: DocumentSnapshot, uid: String, displayName: String, joined: Boolean, staff: Boolean, active: Boolean, busy: Boolean,
@@ -883,31 +899,31 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
     }
 }
 
-@Composable private fun ResourceForm(existing: DocumentSnapshot?, dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
+@Composable private fun ResourceForm(existing: DocumentSnapshot?, busy: Boolean, dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
     var title by remember { mutableStateOf(existing.str("title")) }
     var description by remember { mutableStateOf(existing.str("description")) }
     var url by remember { mutableStateOf(existing.str("url")) }
     val uri = android.net.Uri.parse(url.trim())
     val valid = title.trim().length in 3..120 && uri.scheme == "https" && !uri.host.isNullOrBlank() && !url.trim().any { it.isWhitespace() }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(if (existing == null) "Add resource" else "Edit resource") },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (existing == null) "Add resource" else "Edit resource") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") })
             OutlinedTextField(description, { description = it.take(500) }, label = { Text("Description") })
             OutlinedTextField(url, { url = it.take(1500) }, label = { Text("HTTPS link") })
             Text("Only share links you are authorized to distribute. Files remain hosted by the external provider.")
-        } }, confirmButton = { Button(enabled = valid, onClick = { save(mapOf("title" to title.trim(), "description" to description.trim(), "url" to url.trim())) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        } }, confirmButton = { Button(enabled = valid && !busy, onClick = { save(mapOf("title" to title.trim(), "description" to description.trim(), "url" to url.trim())) }) { Text(if (busy) "Saving…" else "Save") } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
 private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(java.math.BigDecimal.valueOf(paise, 2))
 
-@Composable private fun FinanceForm(dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
+@Composable private fun FinanceForm(busy: Boolean, dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
     var kind by remember { mutableStateOf("expense") }
     var title by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     val paise = try { java.math.BigDecimal(amount.trim()).movePointRight(2).longValueExact() } catch (_: Exception) { 0L }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Record club transaction") },
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("Record club transaction") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("Income") })
@@ -916,9 +932,9 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
             OutlinedTextField(title, { title = it.take(120) }, label = { Text("Purpose") })
             OutlinedTextField(amount, { amount = it.take(12) }, label = { Text("Amount (INR)") }, singleLine = true)
             OutlinedTextField(note, { note = it.take(500) }, label = { Text("Reference or note (no bank details)") })
-        } }, confirmButton = { Button(enabled = title.trim().length in 3..120 && paise in 1L..100000000L,
-            onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "paise" to paise, "note" to note.trim())) }) { Text("Record") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        } }, confirmButton = { Button(enabled = !busy && title.trim().length in 3..120 && paise in 1L..100000000L,
+            onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "paise" to paise, "note" to note.trim())) }) { Text(if (busy) "Saving…" else "Record") } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
 @Composable private fun MembershipCard(clubId: String, clubName: String, uid: String, name: String, role: String, dismiss: () -> Unit) {
