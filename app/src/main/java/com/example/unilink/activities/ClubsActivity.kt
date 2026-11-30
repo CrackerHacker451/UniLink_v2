@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -57,9 +61,12 @@ class ClubsActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = if (dark) darkColorScheme(
                 primary = Color(0xFF67E8F9), onPrimary = Color(0xFF073344),
-                secondary = Color(0xFFC4B5FD), background = Color(0xFF080F1E),
-                surface = Color(0xFF101B2C), surfaceVariant = Color(0xFF1B2A40),
-                outline = Color(0xFF53647B)
+                primaryContainer = Color(0xFF113A4B), onPrimaryContainer = Color(0xFFA5F3FC),
+                secondary = Color(0xFFC4B5FD), secondaryContainer = Color(0xFF312650),
+                onSecondaryContainer = Color(0xFFE9D5FF), background = Color(0xFF080F1E),
+                surface = Color(0xFF101B2C), onSurface = Color(0xFFEAF1FC),
+                surfaceVariant = Color(0xFF1B2A40), onSurfaceVariant = Color(0xFFB6C6DB),
+                outline = Color(0xFF53647B), outlineVariant = Color(0xFF293A50)
             ) else lightColorScheme(primary = Color(0xFF087B90), secondary = Color(0xFF6552A8),
                 background = Color(0xFFF5F7FC), surface = Color.White, surfaceVariant = Color(0xFFE7EEF7))) {
                 ClubsHub(intent.getBooleanExtra("adminMode", false)) { finish() }
@@ -200,6 +207,7 @@ private class ClubWrites(private val uid: String) {
     val reports = observeRows(remember(platform, tab, selected) {
         if (platform && tab == "Reports" && selected == null) db.collection("clubReports").whereEqualTo("status", "open").limit(100) else null
     })
+    var adminMenu by remember { mutableStateOf(false) }
     BackHandler { if (selected != null) selected = null else onExit() }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -208,7 +216,37 @@ private class ClubWrites(private val uid: String) {
             TopAppBar(
                 title = { Column { Text(if (selected == null) "Campus Clubs" else "Club workspace", fontWeight = FontWeight.Bold); Text("NEWTON'S LOBBY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } },
                 navigationIcon = { IconButton(onClick = { if (selected != null) selected = null else onExit() }) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+                actions = {
+                    if (selected == null && platform) {
+                        Box {
+                            IconButton(onClick = { adminMenu = true }) { Icon(Icons.Default.AdminPanelSettings, "Platform administration") }
+                            DropdownMenu(expanded = adminMenu, onDismissRequest = { adminMenu = false }) {
+                                listOf("Review", "All clubs", "Reports").forEach { name ->
+                                    DropdownMenuItem(text = { Text(name) }, leadingIcon = { Icon(sectionIcon(name), null) },
+                                        onClick = { tab = name; search = ""; adminMenu = false })
+                                }
+                            }
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
+        },
+        bottomBar = {
+            if (selected == null) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                listOf("Discover", "Joined", "Hosted").forEach { name ->
+                    NavigationBarItem(selected = tab == name, onClick = { tab = name; search = "" },
+                        icon = { Icon(sectionIcon(name), null) },
+                        label = { Text(if (name == "Hosted") "My clubs" else name) },
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer))
+                }
+            }
+        },
+        floatingActionButton = {
+            if (selected == null && tab in listOf("Discover", "Hosted") && !busy) ExtendedFloatingActionButton(
+                onClick = { create = true }, icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("Host a club") }, containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary)
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
@@ -227,19 +265,6 @@ private class ClubWrites(private val uid: String) {
             if (selectedId != null) {
                 ClubWorkspace(clubs.document(selectedId), uid, displayName, platform, writes, db, busy, submit)
             } else {
-                val tabs = listOf("Discover", "Joined", "Hosted") + if (platform) listOf("Review", "All clubs", "Reports") else emptyList()
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Discover", "Joined", "Hosted").forEach { name ->
-                            ClubNavTile(name, tab == name, Modifier.weight(1f)) { tab = name; search = "" }
-                        }
-                    }
-                    if (platform) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Review", "All clubs", "Reports").forEach { name ->
-                            ClubNavTile(name, tab == name, Modifier.weight(1f)) { tab = name; search = "" }
-                        }
-                    }
-                }
                 if (tab == "Joined") {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { Text("Your memberships", style = MaterialTheme.typography.headlineSmall); LoadStatus(joinedRows, "You have not joined a club yet.") }
@@ -277,24 +302,27 @@ private class ClubWrites(private val uid: String) {
                     Text("Platform admin access required.", Modifier.padding(20.dp))
                     TextButton(onClick = { tab = "Discover" }) { Text("Discover clubs") }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item {
+                          Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             ClubHero(if (tab == "Review") "Club approval queue" else if (tab == "Hosted") "Your clubs" else "Find your community",
                                 if (tab == "Review") "Review applications before clubs become visible." else "Discover communities, build teams and organize campus events.")
-                            if (tab == "Discover" || tab == "Hosted") {
-                                Button(onClick = { create = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                                    Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Apply to host a club")
-                                }
-                            }
                             OutlinedTextField(search, { search = it }, label = { Text("Search clubs") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                                 trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) { Icon(Icons.Default.Close, "Clear search") } },
                                 singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
                             LoadStatus(rows, "No clubs in this section.")
+                          }
                         }
                         val filtered = rows.docs.filter {
                             search.isBlank() || listOf("name","campus","category","description").any { field -> it.str(field).contains(search, true) }
                         }.sortedBy { it.str("name").lowercase(Locale.ROOT) }
-                        if (filtered.isEmpty() && rows.docs.isNotEmpty()) item { Text("No matching clubs.") }
+                        if (filtered.isNotEmpty()) item {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (tab == "Review") "Applications" else "Club directory", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.weight(1f)); Text(filtered.size.toString() + " results", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (filtered.isEmpty() && rows.docs.isNotEmpty()) item { ClubState("No matching clubs", "Try another search.", Icons.Default.Search, { search = "" }) }
                         items(filtered, key = { it.id }) { club ->
                             ClubDirectoryCard(club, club.label("status") + " · " + club.label("joinPolicy")) { selected = club.id }
                         }
@@ -350,24 +378,84 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
     else -> Icons.Default.Dashboard
 }
 
+private fun sectionTint(name: String): Color = when (name) {
+    "Announcements", "Finance" -> Color(0xFFB7791F)
+    "Events", "Insights" -> Color(0xFF7C63C7)
+    "Resources", "Members" -> Color(0xFF159477)
+    "Discussion" -> Color(0xFF3583C1)
+    else -> Color(0xFF168B9F)
+}
+private fun sectionDescription(name: String): String = when (name) {
+    "Announcements" -> "Official updates"
+    "Events" -> "Sessions & attendance"
+    "Resources" -> "Notes & materials"
+    "Discussion" -> "Member conversations"
+    "Members" -> "Requests & roles"
+    "Finance" -> "Income & expenses"
+    "Insights" -> "Club activity"
+    else -> "Open workspace"
+}
+
 @Composable private fun ClubNavTile(name: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(onClick = onClick, modifier = modifier.heightIn(min = 66.dp), shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(sectionIcon(name), null, Modifier.size(22.dp))
-            Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val tint = sectionTint(name)
+    Surface(onClick = onClick, modifier = modifier.heightIn(min = 112.dp), shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.18f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    Icon(sectionIcon(name), null, Modifier.size(22.dp), tint = tint)
+                }
+                Spacer(Modifier.weight(1f)); Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+            Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+            Text(sectionDescription(name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable private fun SectionHeading(title: String, subtitle: String, icon: ImageVector) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable private fun StatusPill(label: String, positive: Boolean = false) {
+    Surface(shape = RoundedCornerShape(50), color = if (positive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
+        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium,
+            color = if (positive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+    OutlinedCard(modifier, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable private fun ClubHero(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF13344E), Color(0xFF302452))), RoundedCornerShape(22.dp)).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("CAMPUS COMMUNITY", color = Color(0xFF67E8F9), style = MaterialTheme.typography.labelMedium)
-        Text(title, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = Color(0xFFCED9EE), style = MaterialTheme.typography.bodyMedium)
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF102C43), Color(0xFF28315D), Color(0xFF382651))))) {
+        Canvas(Modifier.matchParentSize()) {
+            val center = Offset(size.width * 0.96f, size.height * 0.12f)
+            for (n in 1..4) drawCircle(Color(0xFF9DBBFF).copy(alpha = 0.10f), radius = size.width * n / 9f, center = center,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()))
+        }
+        Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Groups, null, tint = Color(0xFF67E8F9), modifier = Modifier.size(20.dp))
+                Text("CAMPUS COMMUNITY", color = Color(0xFF67E8F9), style = MaterialTheme.typography.labelMedium)
+            }
+            Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color(0xFFCED9EE), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -376,7 +464,7 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(54.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                    Text(club.str("name").take(2).uppercase(Locale.ROOT), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                    Text(club.str("name").trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull() }.joinToString("").uppercase(Locale.ROOT), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(club.str("name"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -385,8 +473,10 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                 Icon(Icons.Default.ChevronRight, contentDescription = "Open club")
             }
             Text(club.str("description"), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp)) {
-                Text(status, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(status, club.str("status") == "active")
+                Spacer(Modifier.weight(1f))
+                Text("View club", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -445,6 +535,9 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
         Column(Modifier.padding(16.dp)) { ClubState("Club unavailable", current.error ?: "This club no longer exists or is not accessible.", Icons.Default.ErrorOutline, current.retry) }; return
     }
     val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Resources", "Discussion") else emptyList()) + (if (manager) listOf("Members", "Finance", "Insights") else emptyList())
+    BackHandler(enabled = panel != "Overview" && panel in panels) { panel = "Overview" }
+    val sectionScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(panel) { sectionScroll.scrollToItem(0) }
     Column(Modifier.fillMaxSize()) {
         if (panel != "Overview" && panel in panels) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -452,12 +545,14 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                 Spacer(Modifier.weight(1f)); Text(panel, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = sectionScroll, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 if (panel == "Overview" || panel !in panels) {
                     ClubHero(club.str("name"), club.str("category") + " · " + club.str("campus"))
-                    Text(club.label("status") + " · " + (if (owner) "Owner" else if (platform) "Platform admin" else if (joined) member.label("role") else member.label("status").ifBlank { "Visitor" }),
-                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatusPill(club.label("status"), active)
+                        StatusPill(if (owner) "President" else if (platform) "Platform admin" else if (joined) member.label("role") else member.label("status").ifBlank { "Visitor" })
+                    }
                     if (current.cached) Text("Cached club details — reconnect to verify changes.", style = MaterialTheme.typography.bodySmall)
                 } else Text(club.str("name"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
@@ -470,13 +565,22 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                             Text("Membership: " + club.label("joinPolicy"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    if (panels.size > 1) {
-                        Text("Club workspace", modifier = Modifier.padding(top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            panels.drop(1).chunked(2).forEach { pair ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    pair.forEach { name -> ClubNavTile(name, false, Modifier.weight(1f)) { panel = name } }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    if (active && joined) {
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { membershipCard = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) {
+                            Icon(Icons.Default.QrCode, null); Spacer(Modifier.width(8.dp)); Text("My membership card")
+                        }
+                    }
+                    listOf("Community" to listOf("Announcements", "Events", "Resources", "Discussion"), "Management" to listOf("Members", "Finance", "Insights")).forEach { (heading, sections) ->
+                        val allowed = sections.filter { it in panels }
+                        if (allowed.isNotEmpty()) {
+                            Text(heading, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                allowed.chunked(2).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        pair.forEach { name -> ClubNavTile(name, false, Modifier.weight(1f)) { panel = name } }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
@@ -486,13 +590,13 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                     if (club.str("status") == "rejected") ClubState("Application rejected", "Edit your application and resubmit it for review.", Icons.Default.Info, null)
                     if (club.str("status") in listOf("suspended", "archived")) ClubState("Club is inactive", "Only a platform administrator can restore this club.", Icons.Default.Lock, null)
                     if (member.str("status") == "pending") ClubState("Membership pending", "A club administrator must approve your request.", Icons.Default.Schedule, null)
-                    if (active && joined) OutlinedButton(onClick = { membershipCard = true }) { Text("Digital membership card") }
+                    if (active && joined) Spacer(Modifier.height(4.dp))
                     if ((owner || platform) && club.str("reviewNote").isNotBlank()) Text("Review note: " + club.str("reviewNote"))
                     if (active && !owner && !membership.loading && membership.error == null) {
                         when (member.str("status")) {
                             "", "left" -> Button(enabled = !busy, onClick = {
                                 submit(writes.join(memberRef, member?.exists() == true, displayName, club.str("joinPolicy") == "open"), "Membership updated.")
-                            }) { Text(if (club.str("joinPolicy") == "open") "Join club" else "Request membership") }
+                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text(if (club.str("joinPolicy") == "open") "Join club" else "Request membership") }
                             "pending", "active" -> OutlinedButton(enabled = !busy, onClick = {
                                 ask("Leave club or withdraw your request? Your role will be lost.") {
                                     submit(writes.update(memberRef, mapOf("status" to "left", "role" to "member")), "Membership withdrawn.")
@@ -530,8 +634,7 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
             }
             if (panel == "Members" && manager) {
                 item {
-                    Text("Membership management", style = MaterialTheme.typography.titleLarge)
-                    Text("Owner: " + club.str("ownerUid"), style = MaterialTheme.typography.bodySmall)
+                    SectionHeading("Members", "Manage membership requests and club roles", Icons.Default.People)
                     Text("Loaded records: " + members.docs.size + " · Owner is managed separately")
                     OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("Find member by name or ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -544,11 +647,23 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                 items(members.docs.filter { it.str("displayName").contains(memberSearch, true) || it.id.contains(memberSearch, true) }.sortedBy { if (it.str("status") == "pending") 0 else 1 }, key = { it.id }) { m ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(m.str("displayName"), fontWeight = FontWeight.Bold)
-                            Text(m.label("role") + " · " + m.label("status"))
-                            Text(m.id, style = MaterialTheme.typography.bodySmall)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.size(46.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                                    Text(m.str("displayName").take(1).uppercase(Locale.ROOT), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(m.str("displayName"), fontWeight = FontWeight.Bold, maxLines = 2)
+                                    Text(m.label("role"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                StatusPill(m.label("status"), m.str("status") == "active")
+                            }
                             if (active && m.id != uid && (platform || owner || (m.str("role") == "member" && m.str("status") != "banned"))) {
-                                OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Text("Manage member") }
+                                if (m.str("status") == "pending") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(enabled = !busy, onClick = { ask("Approve this member?") { submit(writes.update(m.reference, mapOf("status" to "active", "role" to "member")), "Member approved.") } }) { Text("Approve") }
+                                        OutlinedButton(enabled = !busy, onClick = { ask("Reject this request?") { submit(writes.update(m.reference, mapOf("status" to "rejected", "role" to "member")), "Request rejected.") } }) { Text("Reject") }
+                                    }
+                                } else OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Icon(Icons.Default.ManageAccounts, null); Spacer(Modifier.width(6.dp)); Text("Manage member") }
                             }
                         }
                     }
@@ -556,13 +671,19 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
             }
             if (panel == "Insights" && manager) {
                 item {
-                    Text("Club insights", style = MaterialTheme.typography.titleLarge)
-                    Text("Statistics from loaded records, not lifetime analytics.")
+                    SectionHeading("Club insights", "Statistics from loaded records", Icons.Default.BarChart)
                     LoadStatus(insightMembers, "No membership records.")
-                    Text("Active members (excluding owner): " + insightMembers.docs.count { it.str("status") == "active" })
-                    Text("Pending applications: " + insightMembers.docs.count { it.str("status") == "pending" })
-                    Text("Published announcements: " + posts.docs.count { it.str("kind") == "announcement" && it.str("status") == "published" })
-                    Text("Upcoming events: " + posts.docs.count { it.str("kind") == "event" && it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true })
+                    if (posts.error != null) LoadStatus(posts, "")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Active members (excl. owner)", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") == "active" }.toString(), Modifier.weight(1f))
+                            MetricTile("Pending requests", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") == "pending" }.toString(), Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Announcements", if (posts.loading || posts.error != null || !content) "—" else posts.docs.count { it.str("kind") == "announcement" && it.str("status") == "published" }.toString(), Modifier.weight(1f))
+                            MetricTile("Upcoming events", if (posts.loading || posts.error != null || !content) "—" else posts.docs.count { it.str("kind") == "event" && it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true }.toString(), Modifier.weight(1f))
+                        }
+                    }
                     Text("Limits: 200 membership records and 100 posts. Inactive club content may be unavailable.")
                 }
             }
@@ -571,10 +692,16 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                 val income = validEntries.filter { it.str("kind") == "income" }.sumOf { it.getLong("paise") ?: 0L }
                 val expense = validEntries.filter { it.str("kind") == "expense" }.sumOf { it.getLong("paise") ?: 0L }
                 item {
-                    Text("Club budget ledger", style = MaterialTheme.typography.titleLarge)
-                    Text("Income " + rupees(income) + "  ·  Expenses " + rupees(expense))
-                    Text("Net recorded: " + rupees(income - expense), fontWeight = FontWeight.Bold)
-                    Text("Totals cover up to 200 loaded entries. No payments are processed.")
+                    SectionHeading("Club finances", "Private bookkeeping", Icons.Default.AccountBalanceWallet)
+                    if (!ledger.loading && ledger.error == null) {
+                        ClubHero(rupees(income - expense), "Net recorded balance")
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MetricTile("Income", rupees(income), Modifier.weight(1f))
+                            MetricTile("Expenses", rupees(expense), Modifier.weight(1f))
+                        }
+                    }
+                    Text("Totals cover up to 200 loaded entries. No payments are processed.", style = MaterialTheme.typography.bodySmall)
                     if (active) Button(enabled = !busy, onClick = { financeForm = true }) { Text("Record transaction") }
                     LoadStatus(ledger, "No ledger entries.")
                 }
@@ -596,8 +723,8 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
             }
             if (panel == "Resources" && content) {
                 item {
-                    Text("Club resource library", style = MaterialTheme.typography.titleLarge)
-                    Text("Study notes, slides, recordings and useful links. External links may require separate access.")
+                    SectionHeading("Resources", "Notes, slides, recordings and useful links", Icons.Default.Folder)
+                    Text("External links may require separate access.", style = MaterialTheme.typography.bodySmall)
                     if (active && staff) Button(enabled = !busy, onClick = { editingResource = null; resourceForm = true }) { Text("Add resource") }
                     LoadStatus(resources.copy(docs = resources.docs.filter { it.str("status") == "published" }), "No resources yet.")
                 }
@@ -628,7 +755,7 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
             }
             if (panel == "Discussion" && content) {
                 item {
-                    Text("Members-only discussion", style = MaterialTheme.typography.titleLarge)
+                    SectionHeading("Discussion", "Private to active club members", Icons.Default.Forum)
                     if (active && joined) {
                         OutlinedTextField(discussionText, { discussionText = it.take(2000) }, label = { Text("Write a message") }, modifier = Modifier.fillMaxWidth())
                         Button(enabled = !busy && discussionText.isNotBlank(), onClick = {
@@ -645,8 +772,16 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                 items(discussion.docs, key = { it.id }) { msg ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(msg.str("displayName"), fontWeight = FontWeight.Bold)
-                            Text(if (msg.getBoolean("hidden") == true) "Message removed by a moderator." else msg.str("body"))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                                    Text(msg.str("displayName").take(1).uppercase(Locale.ROOT), color = MaterialTheme.colorScheme.onSecondaryContainer, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(msg.str("displayName"), fontWeight = FontWeight.Bold)
+                                    Text(msg.getTimestamp("createdAt")?.toDate()?.let { dateFormat().format(it) } ?: "Sending…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(if (msg.getBoolean("hidden") == true) "Message removed by a moderator." else msg.str("body"), style = MaterialTheme.typography.bodyMedium)
                             if (active && staff && msg.getBoolean("hidden") != true) {
                                 TextButton(enabled = !busy, onClick = {
                                     ask("Remove this message from the club discussion?") {
@@ -665,6 +800,7 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                     it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true
                 }.sortedBy { it.getTimestamp("startsAt")?.seconds ?: Long.MAX_VALUE } else matching
                 item {
+                    SectionHeading(panel, if (kind == "event") "Workshops, sessions and meetups" else "Official updates from club staff", sectionIcon(panel))
                     if (kind == "event") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = upcomingOnly, onClick = { upcomingOnly = true }, label = { Text("Upcoming") })
                         FilterChip(selected = !upcomingOnly, onClick = { upcomingOnly = false }, label = { Text("All events") })
@@ -675,13 +811,28 @@ private fun sectionIcon(name: String): ImageVector = when (name) {
                 items(visiblePosts, key = { it.id }) { post ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(post.str("title"), style = MaterialTheme.typography.titleLarge)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(Modifier.size(54.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                                    if (kind == "event") Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        val date = post.getTimestamp("startsAt")?.toDate()
+                                        Text(date?.let { SimpleDateFormat("dd", Locale.getDefault()).format(it) } ?: "–", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                        Text(date?.let { SimpleDateFormat("MMM", Locale.getDefault()).format(it) } ?: "", style = MaterialTheme.typography.labelSmall)
+                                    } else Icon(Icons.Default.Campaign, null)
+                                }
+                                Text(post.str("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            }
+                            StatusPill(post.label("status"), post.str("status") == "published")
                             Text(post.str("body"))
                             if (kind == "event") {
-                                Text(post.getTimestamp("startsAt")?.toDate()?.let { dateFormat().format(it) } ?: "", fontWeight = FontWeight.Medium)
-                                Text("Venue: " + post.str("venue"))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Schedule, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(post.getTimestamp("startsAt")?.toDate()?.let { dateFormat().format(it) } ?: "", fontWeight = FontWeight.Medium)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Place, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(post.str("venue"))
+                                }
                             }
-                            Text(post.label("status"), color = MaterialTheme.colorScheme.primary)
                             if (kind == "event") EventRsvp(post, uid, displayName, active && joined, staff, active, busy, submit)
                             if (active && staff && post.str("status") == "published" && (manager || post.str("authorUid") == uid)) {
                                 OutlinedButton(enabled = !busy, onClick = { editingPost = post; postKind = kind }) { Text("Edit") }
@@ -806,7 +957,20 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
             OutlinedTextField(body, { body = it.take(2000) }, label = { Text("Details") }, minLines = 3)
             if (kind == "event") {
                 OutlinedTextField(venue, { venue = it.take(200) }, label = { Text("Venue or meeting link") })
-                OutlinedTextField(time, { time = it.take(16) }, label = { Text("YYYY-MM-DD HH:mm") }, singleLine = true)
+                val context = LocalContext.current
+                OutlinedButton(onClick = {
+                    val cal = java.util.Calendar.getInstance().apply { parseDate(time)?.let { this.time = it } }
+                    android.app.DatePickerDialog(context, { _, year, month, day ->
+                        android.app.TimePickerDialog(context, { _, hour, minute ->
+                            cal.set(year, month, day, hour, minute, 0)
+                            time = dateFormat().format(cal.time)
+                        }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show()
+                    }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).apply {
+                        datePicker.minDate = System.currentTimeMillis()
+                    }.show()
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Event, null); Spacer(Modifier.width(8.dp)); Text(time.ifBlank { "Choose date and time" })
+                }
                 Text("Enter the time in your device's local timezone. Events must be in the future.", style = MaterialTheme.typography.bodySmall)
             }
         } }, confirmButton = { Button(enabled = valid && !busy, onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "body" to body.trim(),
@@ -946,11 +1110,11 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
         } catch (_: Exception) { null }
     }
     AlertDialog(onDismissRequest = dismiss, title = { Text("Membership card") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(clubName, style = MaterialTheme.typography.titleLarge)
-            Text(name, fontWeight = FontWeight.Bold)
-            Text(role.replaceFirstChar { it.uppercase() })
-            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Club membership QR code", modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            ClubHero(clubName, "MEMBERSHIP CARD")
+            Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            StatusPill(role.replaceFirstChar { it.uppercase() }, true)
+            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Club membership QR code", modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)))
             else Text("QR unavailable")
             Text("For staff-assisted check-in. Contains your club and account ID; do not share publicly. Not an official university ID or proof of identity.")
         } }, confirmButton = { TextButton(onClick = dismiss) { Text("Close") } })
