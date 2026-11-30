@@ -500,7 +500,22 @@ service cloud.firestore {
           return d.keys().hasAll(['title','description','url','authorUid','status','createdAt','updatedAt','updatedBy']) &&
             d.keys().hasOnly(['title','description','url','authorUid','status','createdAt','updatedAt','updatedBy']) &&
             clubText(d.title, 3, 120) && clubText(d.description, 0, 500) &&
-            clubText(d.url, 9, 1500) && d.url.matches('^https://[^ ]+
+            clubText(d.url, 9, 1500) && d.url.matches('^https://[^ ]+$') &&
+            d.status in ['published','archived'] && d.updatedAt == request.time &&
+            d.updatedBy == request.auth.uid;
+        }
+        allow read: if clubContentReader(cid);
+        allow create: if clubActive(cid) && clubStaff(cid) && validResource(request.resource.data) &&
+          request.resource.data.authorUid == request.auth.uid && request.resource.data.createdAt == request.time &&
+          request.resource.data.status == 'published';
+        allow update: if clubActive(cid) && clubStaff(cid) && validResource(request.resource.data) &&
+          (clubManager(cid) || resource.data.authorUid == request.auth.uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','description','url','status','updatedAt','updatedBy']) &&
+          resource.data.status == 'published';
+        allow delete: if false;
+      }
+
+      match /discussion/{mid} {
         allow read: if clubContentReader(cid);
         allow create: if clubActive(cid) && clubMember(cid) &&
           request.resource.data.keys().hasOnly(['authorUid','displayName','body','hidden','createdAt','updatedAt','updatedBy']) &&
@@ -556,102 +571,6 @@ service cloud.firestore {
           allow create, update: if clubActive(cid) && clubStaff(cid) && validAttendance(request.resource.data);
           allow delete: if false;
         }
-
-        match /rsvps/{uid} {
-          function rsvpOpen() {
-            let post = get(/databases/$(database)/documents/clubs/$(cid)/posts/$(pid)).data;
-            return post.kind == 'event' && post.status == 'published' && post.startsAt > request.time;
-          }
-          allow get: if clubContentReader(cid) && (request.auth.uid == uid || clubStaff(cid));
-          allow list: if clubContentReader(cid) && clubStaff(cid);
-          allow create: if clubActive(cid) && clubMember(cid) && request.auth.uid == uid &&
-            rsvpOpen() && request.resource.data.keys().hasOnly(['uid','displayName','createdAt']) &&
-            request.resource.data.uid == uid && clubText(request.resource.data.displayName, 1, 100) &&
-            request.resource.data.createdAt == request.time;
-          allow delete: if clubActive(cid) && clubMember(cid) && request.auth.uid == uid && rsvpOpen();
-          allow update: if false;
-        }
-      }
-    }
-
-    // Collection-group query permits students to find only their own membership records.
-    match /{prefix=**}/clubMembers/{memberId} {
-      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
-    }
-
-    // Private reports: reporter and platform admins only.
-    match /clubReports/{rid} {
-      allow read: if isSignedIn() && (resource.data.reporterUid == request.auth.uid || isAdmin());
-      allow create: if isSignedIn() && request.resource.data.keys().hasOnly(['clubId','reporterUid','reason','status','createdAt','updatedAt','updatedBy']) &&
-        request.resource.data.reporterUid == request.auth.uid && request.resource.data.updatedBy == request.auth.uid &&
-        request.resource.data.clubId is string && clubActive(request.resource.data.clubId) &&
-        clubText(request.resource.data.reason, 10, 1000) && request.resource.data.status == 'open' &&
-        request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
-      allow update: if isAdmin() && resource.data.status == 'open' && request.resource.data.status == 'resolved' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','updatedBy']) &&
-        request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
-      allow delete: if false;
-    }
-
-    // Token Transfers
-    match /token_transfers/{transferId} {
-      allow read: if isAuthenticated() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
-      allow create: if isAuthenticated() && (request.resource.data.senderId == request.auth.uid || isAdmin());
-    }
-  }
-}
-) &&
-            d.status in ['published','archived'] && d.updatedAt == request.time &&
-            d.updatedBy == request.auth.uid;
-        }
-        allow read: if clubContentReader(cid);
-        allow create: if clubActive(cid) && clubStaff(cid) && validResource(request.resource.data) &&
-          request.resource.data.authorUid == request.auth.uid && request.resource.data.createdAt == request.time &&
-          request.resource.data.status == 'published';
-        allow update: if clubActive(cid) && clubStaff(cid) && validResource(request.resource.data) &&
-          (clubManager(cid) || resource.data.authorUid == request.auth.uid) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','description','url','status','updatedAt','updatedBy']) &&
-          resource.data.status == 'published';
-        allow delete: if false;
-      }
-
-      match /discussion/{mid} {
-        allow read: if clubContentReader(cid);
-        allow create: if clubActive(cid) && clubMember(cid) &&
-          request.resource.data.keys().hasOnly(['authorUid','displayName','body','hidden','createdAt','updatedAt','updatedBy']) &&
-          request.resource.data.authorUid == request.auth.uid &&
-          clubText(request.resource.data.displayName, 1, 100) && clubText(request.resource.data.body, 1, 2000) &&
-          request.resource.data.hidden == false && request.resource.data.createdAt == request.time &&
-          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
-        // Hiding is irreversible from the client; no one can impersonate or rewrite another author.
-        allow update: if clubActive(cid) && clubStaff(cid) && resource.data.hidden == false &&
-          request.resource.data.hidden == true && request.resource.data.body == '' &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden','body','updatedAt','updatedBy']) &&
-          request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
-        allow delete: if false;
-      }
-
-      match /posts/{pid} {
-        function validClubPost(d) {
-          return d.keys().hasAll(['kind','title','body','venue','startsAt','status','authorUid','createdAt','updatedAt','updatedBy']) &&
-            d.keys().hasOnly(['kind','title','body','venue','startsAt','status','authorUid','createdAt','updatedAt','updatedBy']) &&
-            d.kind in ['announcement','event'] && clubText(d.title, 3, 120) && clubText(d.body, 1, 2000) &&
-            clubText(d.venue, 0, 200) &&
-            ((d.kind == 'announcement' && d.startsAt == null && d.venue == '') ||
-             (d.kind == 'event' && d.startsAt is timestamp && d.venue.size() > 0)) &&
-            d.status in ['published','cancelled'] && d.updatedAt == request.time &&
-            d.updatedBy == request.auth.uid;
-        }
-        allow read: if clubContentReader(cid);
-        allow create: if clubActive(cid) && clubStaff(cid) && validClubPost(request.resource.data) &&
-          request.resource.data.authorUid == request.auth.uid && request.resource.data.createdAt == request.time &&
-          request.resource.data.status == 'published' &&
-          (request.resource.data.kind != 'event' || request.resource.data.startsAt > request.time);
-        allow update: if clubActive(cid) && clubStaff(cid) && validClubPost(request.resource.data) &&
-          (clubManager(cid) || resource.data.authorUid == request.auth.uid) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','body','venue','startsAt','status','updatedAt','updatedBy']) &&
-          resource.data.status == 'published';
-        allow delete: if false;
 
         match /rsvps/{uid} {
           function rsvpOpen() {
