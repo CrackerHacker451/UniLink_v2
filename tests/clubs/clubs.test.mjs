@@ -106,3 +106,29 @@ test('reports are private and only platform can resolve', async () => {
   await assertFails(change('student',path,{status:'resolved'}));
   await assertSucceeds(updateDoc(doc(admin(),path),{status:'resolved',...stamp('platform')}));
 });
+
+test('club roles are scoped to their own club and cannot moderate another club', async () => {
+  await seed();
+  const other = 'clubs/other-club';
+  await env.withSecurityRulesDisabled(async ctx => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, other), { ...club('other-owner'), status: 'active' });
+    await setDoc(doc(d, other + '/clubMembers/other-member'), member('other-member','active'));
+    await setDoc(doc(d, other + '/posts/n1'), notice('other-owner'));
+  });
+  await assertFails(change('manager', other, { description: 'Unauthorized club changes' }));
+  await assertFails(change('manager', other + '/clubMembers/other-member', { status: 'banned' }));
+  await assertFails(getDoc(doc(db('mod'), other + '/posts/n1')));
+  await assertFails(setDoc(doc(db('mod'), other + '/posts/x'), notice('mod')));
+  await assertSucceeds(setDoc(doc(db('other-owner'), other + '/posts/x'), notice('other-owner')));
+});
+test('leaving removes elevated roles and rejoining follows approval policy', async () => {
+  await seed();
+  await assertFails(change('mod', memberPath('mod'), { status: 'left' }));
+  await assertSucceeds(change('mod', memberPath('mod'), { status: 'left', role: 'member' }));
+  await assertFails(getDoc(doc(db('mod'), clubPath + '/posts/n1')));
+  await assertFails(change('mod', memberPath('mod'), { status: 'active' }));
+  await assertSucceeds(change('mod', memberPath('mod'), { status: 'pending' }));
+  await assertSucceeds(change('manager', memberPath('mod'), { status: 'active' }));
+  await assertFails(setDoc(doc(db('mod'), clubPath + '/posts/x'), notice('mod')));
+});

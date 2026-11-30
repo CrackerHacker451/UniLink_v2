@@ -31,3 +31,6 @@ Owner role is implicit and immutable; only platform admins restore archived/susp
 
 ## Scope and limits
 This version has live directory/search over up to 100 loaded clubs, up to 200 loaded members/RSVPs, membership approvals, roles, announcements, event RSVP, private discussions and platform reports. It does not yet provide pagination, verified college affiliation, unique name reservations, ownership transfer, event seat limits, attendance check-in, file uploads, dues/payment collection, full audit history or background push fanout. The Netlify notification backend is unchanged. All club features require a signed-in account; college/campus is self-reported and platform reviewers must confirm affiliation separately. Free Firestore quotas apply. A club suspension hides its directory listing and freezes content and membership writes, though managers may still view membership records for administration. Do not deploy rules until emulator tests and Android compilation pass.
+
+## Automated checks
+The Campus Clubs validation workflow runs the Firestore emulator suite and Android debug build separately. Both should pass before merging or deploying. It uses a demo Firebase project for rules tests, not production credentials. Additional tests cover cross-club privilege isolation and loss of staff privileges after leaving a club.
