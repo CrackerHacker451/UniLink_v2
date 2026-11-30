@@ -495,6 +495,26 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Private club bookkeeping, with immutable amounts and reversible accounting via void records.
+      match /ledger/{entryId} {
+        function validLedger(d) {
+          return d.keys().hasAll(['kind','title','paise','note','authorUid','createdAt','voided','updatedAt','updatedBy']) &&
+            d.keys().hasOnly(['kind','title','paise','note','authorUid','createdAt','voided','updatedAt','updatedBy']) &&
+            d.kind in ['income','expense'] && clubText(d.title, 3, 120) &&
+            d.paise is int && d.paise > 0 && d.paise <= 100000000 &&
+            clubText(d.note, 0, 500) && d.voided is bool &&
+            d.updatedAt == request.time && d.updatedBy == request.auth.uid;
+        }
+        allow read: if clubManager(cid);
+        allow create: if clubActive(cid) && clubManager(cid) && validLedger(request.resource.data) &&
+          request.resource.data.authorUid == request.auth.uid && request.resource.data.createdAt == request.time &&
+          request.resource.data.voided == false;
+        allow update: if clubActive(cid) && clubManager(cid) && validLedger(request.resource.data) &&
+          resource.data.voided == false && request.resource.data.voided == true &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voided','updatedAt','updatedBy']);
+        allow delete: if false;
+      }
+
       match /resources/{rid} {
         function validResource(d) {
           return d.keys().hasAll(['title','description','url','authorUid','status','createdAt','updatedAt','updatedBy']) &&

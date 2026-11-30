@@ -162,3 +162,18 @@ test('staff-only attendance requires a started event and an existing RSVP', asyn
   await assertSucceeds(change('owner',event+'/attendance/student',{status:'absent'}));
   await assertFails(change('owner',event,{startsAt:Timestamp.fromMillis(Date.now()+3600000)}));
 });
+
+test('club ledger is manager-only, integer-valued and append-only except voiding', async () => {
+  await seed();
+  const path = clubPath + '/ledger/l1';
+  const entry = uid => ({kind:'expense',title:'Workshop supplies',paise:12500,note:'Receipt',authorUid:uid,createdAt:serverTimestamp(),voided:false,...stamp(uid)});
+  await assertFails(setDoc(doc(db('student'),path),entry('student')));
+  await assertFails(setDoc(doc(db('mod'),path),entry('mod')));
+  await assertFails(setDoc(doc(db('manager'),path),{...entry('manager'),paise:-1}));
+  await assertSucceeds(setDoc(doc(db('manager'),path),entry('manager')));
+  await assertFails(getDoc(doc(db('student'),path)));
+  await assertSucceeds(getDoc(doc(db('owner'),path)));
+  await assertFails(change('manager',path,{paise:1}));
+  await assertSucceeds(change('owner',path,{voided:true}));
+  await assertFails(change('owner',path,{voided:false}));
+});

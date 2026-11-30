@@ -69,6 +69,7 @@ dependencies {
     implementation(libs.material)
     implementation(libs.coil)
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.biometric)
     implementation(libs.play.services.maps)
     implementation(libs.swiperefreshlayout)
