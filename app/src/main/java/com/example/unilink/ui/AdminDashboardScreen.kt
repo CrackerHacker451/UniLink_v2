@@ -207,6 +207,10 @@ fun AdminDashboardScreen(
                         }
                     },
                     actions = {
+                        TextButton(onClick = {
+                            context.startActivity(android.content.Intent(context, com.example.unilink.activities.ClubsActivity::class.java)
+                                .putExtra("adminMode", true))
+                        }) { Text("Clubs", color = Color(0xFF67E8F9)) }
                         IconButton(onClick = { showBroadcastDialog = true }) {
                             Icon(Icons.Default.Campaign, contentDescription = "Broadcast", tint = Color(0xFF06B6D4))
                         }
