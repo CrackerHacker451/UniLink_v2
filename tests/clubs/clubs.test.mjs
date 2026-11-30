@@ -132,3 +132,33 @@ test('leaving removes elevated roles and rejoining follows approval policy', asy
   await assertSucceeds(change('manager', memberPath('mod'), { status: 'active' }));
   await assertFails(setDoc(doc(db('mod'), clubPath + '/posts/x'), notice('mod')));
 });
+
+test('resource links are staff-published, members-only and HTTPS', async () => {
+  await seed();
+  const path = clubPath + '/resources/r1';
+  const resource = uid => ({ title:'Workshop slides',description:'Reference notes',url:'https://example.org/slides',authorUid:uid,status:'published',createdAt:serverTimestamp(),...stamp(uid) });
+  await assertFails(setDoc(doc(db('student'),path),resource('student')));
+  await assertFails(setDoc(doc(db('mod'),path),{...resource('mod'),url:'javascript:alert(1)'}));
+  await assertSucceeds(setDoc(doc(db('mod'),path),resource('mod')));
+  await assertSucceeds(getDoc(doc(db('student'),path)));
+  await assertFails(getDoc(doc(db('pending'),path)));
+  await assertFails(change('student',path,{status:'archived'}));
+  await assertSucceeds(change('manager',path,{status:'archived'}));
+});
+test('staff-only attendance requires a started event and an existing RSVP', async () => {
+  await seed();
+  const event = clubPath + '/posts/attendance-event';
+  await env.withSecurityRulesDisabled(async ctx => {
+    const d = ctx.firestore();
+    await setDoc(doc(d,event),{...notice('owner'),kind:'event',venue:'Lab',startsAt:Timestamp.fromMillis(Date.now()-3600000)});
+    await setDoc(doc(d,event+'/rsvps/student'),{uid:'student',displayName:'student',createdAt:serverTimestamp()});
+  });
+  const mark = (actor,uid) => setDoc(doc(db(actor),event+'/attendance/'+uid),{uid,status:'present',...stamp(actor)});
+  await assertFails(mark('student','student'));
+  await assertFails(mark('mod','pending'));
+  await assertSucceeds(mark('mod','student'));
+  await assertSucceeds(getDoc(doc(db('student'),event+'/attendance/student')));
+  await assertFails(getDoc(doc(db('pending'),event+'/attendance/student')));
+  await assertSucceeds(change('owner',event+'/attendance/student',{status:'absent'}));
+  await assertFails(change('owner',event,{startsAt:Timestamp.fromMillis(Date.now()+3600000)}));
+});

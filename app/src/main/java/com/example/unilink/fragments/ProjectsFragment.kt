@@ -33,6 +33,12 @@ class ProjectsFragment : Fragment() {
             insets
         }
 
+        binding.btnLaunchTeam.setOnClickListener {
+            startActivity(Intent(context, com.example.unilink.activities.CreateTeamActivity::class.java))
+        }
+        binding.btnMyTeams.setOnClickListener {
+            startActivity(Intent(context, TeamSquadsHubActivity::class.java))
+        }
         binding.btnHackathons.setOnClickListener {
             val intent = Intent(context, HackathonsHubActivity::class.java)
             startActivity(intent)

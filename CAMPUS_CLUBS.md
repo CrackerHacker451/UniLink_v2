@@ -34,3 +34,6 @@ This version has live directory/search over up to 100 loaded clubs, up to 200 lo
 
 ## Automated checks
 The Campus Clubs validation workflow runs the Firestore emulator suite and Android debug build separately. Both should pass before merging or deploying. It uses a demo Firebase project for rules tests, not production credentials. Additional tests cover cross-club privilege isolation and loss of staff privileges after leaving a club.
+
+## Clubs enhancements
+Club staff may publish, edit and archive HTTPS resource links (no file storage or external permissions are provided by UniLink). The event list includes an upcoming filter and staff-recorded present/absent attendance after event start, limited to existing RSVPs. Students see only their own attendance. The roster supports server-side status filters and local name/ID search over up to 200 loaded results. Attendance is manual, not QR verified. An existing Projects screen binding error was fixed by restoring Hackathons and Team squads buttons.

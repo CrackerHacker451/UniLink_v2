@@ -262,12 +262,23 @@ private class ClubWrites(private val uid: String) {
     val staff = manager || role == "moderator"
     val joined = owner || role.isNotBlank()
     val content = platform || (active && joined)
-    val members = observeRows(remember(ref, manager) { if (manager) ref.collection("clubMembers").limit(200) else null })
+    var memberFilter by remember(ref) { mutableStateOf("All") }
+    var memberSearch by remember(ref) { mutableStateOf("") }
+    val members = observeRows(remember(ref, manager, memberFilter) {
+        if (!manager) null else if (memberFilter == "All") ref.collection("clubMembers").limit(200)
+        else ref.collection("clubMembers").whereEqualTo("status", memberFilter.lowercase(Locale.ROOT)).limit(200)
+    })
     val posts = observeRows(remember(ref, content) { if (content) ref.collection("posts").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null })
     var panel by remember(ref) { mutableStateOf("Overview") }
     val discussion = observeRows(remember(ref, content, panel) {
         if (content && panel == "Discussion") ref.collection("discussion").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null
     })
+    val resources = observeRows(remember(ref, content, panel) {
+        if (content && panel == "Resources") ref.collection("resources").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null
+    })
+    var resourceForm by remember(ref) { mutableStateOf(false) }
+    var editingResource by remember(ref) { mutableStateOf<DocumentSnapshot?>(null) }
+    var upcomingOnly by remember(ref) { mutableStateOf(true) }
     var discussionText by remember(ref) { mutableStateOf("") }
     var edit by remember(ref) { mutableStateOf(false) }
     var report by remember(ref) { mutableStateOf(false) }
@@ -281,7 +292,7 @@ private class ClubWrites(private val uid: String) {
     if (current.error != null || club == null || !club.exists()) {
         Text(current.error ?: "Club unavailable.", Modifier.padding(20.dp)); return
     }
-    val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Discussion") else emptyList()) + (if (manager) listOf("Members") else emptyList())
+    val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Resources", "Discussion") else emptyList()) + (if (manager) listOf("Members") else emptyList())
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = panels.indexOf(panel).coerceAtLeast(0), edgePadding = 8.dp) {
             panels.forEach { name -> Tab(selected = name == panel, onClick = { panel = name }, text = { Text(name) }) }
@@ -341,10 +352,16 @@ private class ClubWrites(private val uid: String) {
                 item {
                     Text("Membership management", style = MaterialTheme.typography.titleLarge)
                     Text("Owner: " + club.str("ownerUid"), style = MaterialTheme.typography.bodySmall)
-                    Text("Pending: " + members.docs.count { it.str("status") == "pending" } + " · Active: " + (members.docs.count { it.str("status") == "active" } + 1) + " (loaded records)")
+                    Text("Loaded records: " + members.docs.size + " · Owner is managed separately")
+                    OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("Find member by name or ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf("All", "Pending", "Active", "Banned", "Removed", "Rejected", "Left")) { state ->
+                            FilterChip(selected = memberFilter == state, onClick = { memberFilter = state }, label = { Text(state) })
+                        }
+                    }
                     LoadStatus(members, "No member applications yet.")
                 }
-                items(members.docs.sortedBy { if (it.str("status") == "pending") 0 else 1 }, key = { it.id }) { m ->
+                items(members.docs.filter { it.str("displayName").contains(memberSearch, true) || it.id.contains(memberSearch, true) }.sortedBy { if (it.str("status") == "pending") 0 else 1 }, key = { it.id }) { m ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(m.str("displayName"), fontWeight = FontWeight.Bold)
@@ -352,6 +369,38 @@ private class ClubWrites(private val uid: String) {
                             Text(m.id, style = MaterialTheme.typography.bodySmall)
                             if (active && m.id != uid && (platform || owner || (m.str("role") == "member" && m.str("status") != "banned"))) {
                                 OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Text("Manage member") }
+                            }
+                        }
+                    }
+                }
+            }
+            if (panel == "Resources" && content) {
+                item {
+                    Text("Club resource library", style = MaterialTheme.typography.titleLarge)
+                    Text("Study notes, slides, recordings and useful links. External links may require separate access.")
+                    if (active && staff) Button(enabled = !busy, onClick = { editingResource = null; resourceForm = true }) { Text("Add resource") }
+                    LoadStatus(resources.copy(docs = resources.docs.filter { it.str("status") == "published" }), "No resources yet.")
+                }
+                items(resources.docs.filter { it.str("status") == "published" }, key = { it.id }) { resource ->
+                    val context = LocalContext.current
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(resource.str("title"), style = MaterialTheme.typography.titleLarge)
+                            Text(resource.str("description"))
+                            val link = resource.str("url")
+                            Text(link, style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = {
+                                val uri = android.net.Uri.parse(link)
+                                if (uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+                                    try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                                    catch (_: android.content.ActivityNotFoundException) { android.widget.Toast.makeText(context, "No browser available", android.widget.Toast.LENGTH_SHORT).show() }
+                                }
+                            }) { Text("Open external link") }
+                            if (active && staff && (manager || resource.str("authorUid") == uid)) {
+                                TextButton(enabled = !busy, onClick = { editingResource = resource; resourceForm = true }) { Text("Edit resource") }
+                                TextButton(enabled = !busy, onClick = {
+                                    ask("Archive this resource?") { submit(writes.update(resource.reference, mapOf("status" to "archived")), "Resource archived.") }
+                                }) { Text("Archive resource") }
                             }
                         }
                     }
@@ -390,11 +439,19 @@ private class ClubWrites(private val uid: String) {
             }
             if (panel in listOf("Announcements", "Events") && content) {
                 val kind = if (panel == "Events") "event" else "announcement"
+                val matching = posts.docs.filter { it.str("kind") == kind }
+                val visiblePosts = if (kind == "event" && upcomingOnly) matching.filter {
+                    it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true
+                }.sortedBy { it.getTimestamp("startsAt")?.seconds ?: Long.MAX_VALUE } else matching
                 item {
+                    if (kind == "event") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = upcomingOnly, onClick = { upcomingOnly = true }, label = { Text("Upcoming") })
+                        FilterChip(selected = !upcomingOnly, onClick = { upcomingOnly = false }, label = { Text("All events") })
+                    }
                     if (active && staff) Button(enabled = !busy, onClick = { editingPost = null; postKind = kind }) { Text(if (kind == "event") "Create event" else "Publish announcement") }
-                    LoadStatus(posts.copy(docs = posts.docs.filter { it.str("kind") == kind }), "No " + panel.lowercase() + " yet.")
+                    LoadStatus(posts.copy(docs = visiblePosts), "No " + panel.lowercase() + " yet.")
                 }
-                items(posts.docs.filter { it.str("kind") == kind }, key = { it.id }) { post ->
+                items(visiblePosts, key = { it.id }) { post ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(post.str("title"), style = MaterialTheme.typography.titleLarge)
@@ -404,7 +461,7 @@ private class ClubWrites(private val uid: String) {
                                 Text("Venue: " + post.str("venue"))
                             }
                             Text(post.label("status"), color = MaterialTheme.colorScheme.primary)
-                            if (kind == "event") EventRsvp(post, uid, displayName, active && joined, staff, busy, submit)
+                            if (kind == "event") EventRsvp(post, uid, displayName, active && joined, staff, active, busy, submit)
                             if (active && staff && post.str("status") == "published" && (manager || post.str("authorUid") == uid)) {
                                 OutlinedButton(enabled = !busy, onClick = { editingPost = post; postKind = kind }) { Text("Edit") }
                                 TextButton(enabled = !busy, onClick = {
@@ -416,6 +473,12 @@ private class ClubWrites(private val uid: String) {
                 }
             }
         }
+    }
+    if (resourceForm) ResourceForm(editingResource, { resourceForm = false; editingResource = null }) { values ->
+        val existing = editingResource
+        resourceForm = false; editingResource = null
+        if (existing == null) submit(ref.collection("resources").document().set(values + writes.stamp() + mapOf("authorUid" to uid, "status" to "published", "createdAt" to FieldValue.serverTimestamp())), "Resource added.")
+        else submit(writes.update(existing.reference, values), "Resource updated.")
     }
     if (edit) ClubForm(club, active, { edit = false }) { values ->
         edit = false
@@ -527,13 +590,17 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
-@Composable private fun EventRsvp(post: DocumentSnapshot, uid: String, displayName: String, joined: Boolean, staff: Boolean, busy: Boolean,
+@Composable private fun EventRsvp(post: DocumentSnapshot, uid: String, displayName: String, joined: Boolean, staff: Boolean, active: Boolean, busy: Boolean,
     submit: (Task<Void>, String) -> Unit) {
     val ref = remember(post.reference, uid) { post.reference.collection("rsvps").document(uid) }
     val rsvp = observeDoc(ref)
     var show by remember(post.id) { mutableStateOf(false) }
     val attendees = observeRows(remember(post.reference, staff, show) { if (staff && show) post.reference.collection("rsvps").limit(200) else null })
-    val open = post.str("status") == "published" && (post.getTimestamp("startsAt")?.toDate()?.after(Date()) == true)
+    val attendance = observeRows(remember(post.reference, staff, show) { if (staff && show) post.reference.collection("attendance").limit(200) else null })
+    val ownAttendance = observeDoc(remember(post.reference, uid, joined) { if (joined) post.reference.collection("attendance").document(uid) else null })
+    val started = post.getTimestamp("startsAt")?.toDate()?.let { !it.after(Date()) } == true
+    val open = post.str("status") == "published" && !started
+    if (ownAttendance.doc?.exists() == true) Text("Attendance: " + ownAttendance.doc.label("status"))
     if (joined && open && !rsvp.loading && rsvp.error == null) {
         val going = rsvp.doc?.exists() == true
         OutlinedButton(enabled = !busy, onClick = {
@@ -546,7 +613,39 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
         if (show) {
             LoadStatus(attendees, "No RSVPs yet.")
             Text("Registered (loaded): " + attendees.docs.size)
-            attendees.docs.forEach { Text(it.str("displayName"), style = MaterialTheme.typography.bodySmall) }
+            Text("Present (loaded): " + attendance.docs.count { it.str("status") == "present" })
+            attendees.docs.forEach { attendee ->
+                val recorded = attendance.docs.firstOrNull { it.id == attendee.id }
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(attendee.str("displayName") + " · " + recorded.label("status").ifBlank { "Not marked" })
+                    if (active && started && post.str("status") == "published") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("present", "absent").forEach { status ->
+                                TextButton(enabled = !busy && recorded.str("status") != status, onClick = {
+                                    submit(post.reference.collection("attendance").document(attendee.id).set(mapOf(
+                                        "uid" to attendee.id, "status" to status, "updatedBy" to uid, "updatedAt" to FieldValue.serverTimestamp())), "Attendance saved.")
+                                }) { Text(status.replaceFirstChar { it.uppercase() }) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable private fun ResourceForm(existing: DocumentSnapshot?, dismiss: () -> Unit, save: (Map<String, Any>) -> Unit) {
+    var title by remember { mutableStateOf(existing.str("title")) }
+    var description by remember { mutableStateOf(existing.str("description")) }
+    var url by remember { mutableStateOf(existing.str("url")) }
+    val uri = android.net.Uri.parse(url.trim())
+    val valid = title.trim().length in 3..120 && uri.scheme == "https" && !uri.host.isNullOrBlank() && !url.trim().any { it.isWhitespace() }
+    AlertDialog(onDismissRequest = dismiss, title = { Text(if (existing == null) "Add resource" else "Edit resource") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") })
+            OutlinedTextField(description, { description = it.take(500) }, label = { Text("Description") })
+            OutlinedTextField(url, { url = it.take(1500) }, label = { Text("HTTPS link") })
+            Text("Only share links you are authorized to distribute. Files remain hosted by the external provider.")
+        } }, confirmButton = { Button(enabled = valid, onClick = { save(mapOf("title" to title.trim(), "description" to description.trim(), "url" to url.trim())) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
