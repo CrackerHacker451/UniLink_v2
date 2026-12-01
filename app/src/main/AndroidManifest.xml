@@ -70,7 +70,7 @@
         <activity android:name=".activities.CreateGroupActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.CreatePostActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.SettingsActivity" android:exported="true" />
-        <activity android:name=".activities.AdminDashboardActivity" android:exported="true" />
+        <activity android:name=".activities.AdminDashboardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.ClubsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.BlockedUsersActivity" />
         <activity android:name=".activities.ChatInfoActivity" />

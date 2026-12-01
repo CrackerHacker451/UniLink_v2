@@ -177,3 +177,15 @@ test('club ledger is manager-only, integer-valued and append-only except voiding
   await assertSucceeds(change('owner',path,{voided:true}));
   await assertFails(change('owner',path,{voided:false}));
 });
+
+test('admin audit records are append-only and attributed to the authenticated admin', async () => {
+  await seed();
+  const path = 'admin_audit_logs/a1';
+  const log = uid => ({logId:'a1',adminUid:uid,adminName:'Admin',actionType:'TEST',targetId:'SYSTEM',details:'Test action',timestamp:serverTimestamp()});
+  await assertFails(setDoc(doc(db('student'),path), log('student')));
+  await assertFails(setDoc(doc(admin(),path), log('other')));
+  await assertSucceeds(setDoc(doc(admin(),path), log('platform')));
+  await assertFails(updateDoc(doc(admin(),path), {details:'changed'}));
+  await assertFails(getDoc(doc(db('student'),path)));
+  await assertSucceeds(getDoc(doc(admin(),path)));
+});
