@@ -28,6 +28,7 @@ class FindTeamActivity : AppCompatActivity() {
     private var allProjects = listOf<Project>()
     private lateinit var projectAdapter: ProjectAdapter
     private var teamListener: ListenerRegistration? = null
+    private var selectedCategory: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -156,16 +157,14 @@ class FindTeamActivity : AppCompatActivity() {
     }
 
     private fun filterProjects(query: String) {
-        val filtered = allProjects.filter {
-            val title = it.title ?: ""
-            val desc = it.description ?: ""
-            val tags = it.tags ?: emptyList()
-            val skills = it.skillsRequired ?: emptyList()
-            
-            title.contains(query, ignoreCase = true) ||
-            desc.contains(query, ignoreCase = true) ||
-            tags.any { tag -> tag.contains(query, ignoreCase = true) } ||
-            skills.any { skill -> skill.contains(query, ignoreCase = true) }
+        val filtered = allProjects.filter { project ->
+            val tags = project.tags.orEmpty()
+            val matchesCategory = selectedCategory?.let { category ->
+                tags.any { it.contains(category, ignoreCase = true) }
+            } ?: true
+            val searchTerms = listOfNotNull(project.title, project.description, project.hackathonName, project.lookingFor) +
+                project.effectiveSkills + tags
+            matchesCategory && searchTerms.any { it.contains(query, ignoreCase = true) }
         }
         updateRecyclerView(filtered)
     }
@@ -179,14 +178,8 @@ class FindTeamActivity : AppCompatActivity() {
         binding.catStartup.setBackgroundResource(if (category == "Startup") activeBg else inactiveBg)
         binding.catStudy.setBackgroundResource(if (category == "Study") activeBg else inactiveBg)
 
-        if (category == null) {
-            updateRecyclerView(allProjects)
-        } else {
-            val filtered = allProjects.filter { project ->
-                project.tags?.any { it.contains(category, ignoreCase = true) } == true
-            }
-            updateRecyclerView(filtered)
-        }
+        selectedCategory = category
+        filterProjects(binding.etSearchTeam.text.toString())
     }
 
     private fun updateRecyclerView(projects: List<Project>) {
