@@ -15,6 +15,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.lifecycle.lifecycleScope
+import androidx.core.graphics.ColorUtils
+import com.example.unilink.utils.ChatWallpaperStore
+import com.example.unilink.utils.WallpaperChoice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import coil.transform.CircleCropTransformation
@@ -54,6 +62,12 @@ class ChatActivity : AppCompatActivity() {
     private var duelStartListener: ListenerRegistration? = null
     private var replyToMessage: ChatMessage? = null
     private var editingMessage: ChatMessage? = null
+    private val wallpaperStore by lazy { ChatWallpaperStore(this) }
+    private var wallpaperRequest: coil.request.Disposable? = null
+    private var appliedWallpaper: WallpaperChoice? = null
+    private var wallpaperBusy = false
+    private var originalSendTint: ColorStateList? = null
+    private var originalStrokeColor: Int = Color.TRANSPARENT
 
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
@@ -112,6 +126,8 @@ class ChatActivity : AppCompatActivity() {
 
         setupToolbar(receiverName)
         setupRecyclerView()
+        originalSendTint = binding.btnSend.backgroundTintList
+        originalStrokeColor = binding.quickActionBarCard.strokeColor
         setupInputLogic()
         setupQuickActions()
         fetchCurrentUsername()
@@ -120,8 +136,8 @@ class ChatActivity : AppCompatActivity() {
         if (!isProjectSync) {
             listenForChatRoomUpdates()
             listenForDuelStart()
-            loadPremiumWallpaper()
         }
+        applySavedWallpaper()
         setupToolbarActions()
         
         chatId?.let { 
@@ -189,190 +205,167 @@ class ChatActivity : AppCompatActivity() {
         popup.show()
     }
 
-    private fun setWallpaperImage(wallpaperSource: Any) {
+    private fun wallpaperChatKey(): String? {
+        val id = chatId?.takeIf { it.isNotBlank() } ?: return null
+        return (if (isProjectSync) "project:" else "chat:") + id
+    }
+
+    private fun resetWallpaperAppearance() {
         if (_binding == null) return
-        binding.ivChatWallpaper.visibility = View.VISIBLE
-        binding.ivChatWallpaper.alpha = 0.95f
-
-        try {
-            when {
-                wallpaperSource is Int -> {
-                    val drawable = androidx.core.content.ContextCompat.getDrawable(this, wallpaperSource)
-                    binding.ivChatWallpaper.setImageDrawable(drawable)
-                    binding.ivChatWallpaper.background = drawable
-                }
-                wallpaperSource is android.net.Uri -> {
-                    binding.ivChatWallpaper.background = null
-                    binding.ivChatWallpaper.load(wallpaperSource) {
-                        crossfade(true)
-                        allowHardware(false)
-                    }
-                }
-                else -> {
-                    val sourceStr = wallpaperSource.toString()
-                    val resId = ThemeUtils.getDrawableIdByName(this, sourceStr)
-                    if (resId != 0) {
-                        val drawable = androidx.core.content.ContextCompat.getDrawable(this, resId)
-                        binding.ivChatWallpaper.setImageDrawable(drawable)
-                        binding.ivChatWallpaper.background = drawable
-                    } else {
-                        binding.ivChatWallpaper.background = null
-                        val uriToLoad = if (sourceStr.startsWith("content://") || sourceStr.startsWith("file://")) {
-                            android.net.Uri.parse(sourceStr)
-                        } else {
-                            sourceStr
-                        }
-                        binding.ivChatWallpaper.load(uriToLoad) {
-                            crossfade(true)
-                            allowHardware(false)
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("ChatActivity", "Error setting wallpaper image: ${e.message}")
+        wallpaperRequest?.dispose()
+        wallpaperRequest = null
+        binding.ivChatWallpaper.setImageDrawable(null)
+        binding.ivChatWallpaper.background = null
+        binding.ivChatWallpaper.visibility = View.GONE
+        binding.wallpaperScrim.visibility = View.GONE
+        binding.btnSend.backgroundTintList = originalSendTint
+        binding.quickActionBarCard.strokeColor = originalStrokeColor
+        if (::adapter.isInitialized && adapter.dynamicThemeColor != null) {
+            adapter.dynamicThemeColor = null
+            adapter.notifyDataSetChanged()
         }
+    }
 
-        binding.ivChatWallpaper.requestLayout()
-        binding.ivChatWallpaper.invalidate()
+    private fun applySavedWallpaper(force: Boolean = false) {
+        val uid = auth.currentUser?.uid ?: return
+        val key = wallpaperChatKey() ?: return
+        if (_binding == null) return
+        val choice = wallpaperStore.resolve(uid, key)
+        if (!force && choice == appliedWallpaper) return
+        appliedWallpaper = choice
+        resetWallpaperAppearance()
+        if (choice == null || choice.ref == WallpaperChoice.NONE) return
+        val drawable = WallpaperChoice.presets[choice.ref]
+        if (drawable != null) {
+            binding.ivChatWallpaper.setImageResource(drawable)
+            binding.ivChatWallpaper.visibility = View.VISIBLE
+            binding.wallpaperScrim.visibility = View.VISIBLE
+            applyDynamicChatTheme(choice.accent)
+            return
+        }
+        val file = wallpaperStore.photoFile(uid, choice.ref)
+        if (file == null || !file.isFile) {
+            Toast.makeText(this, "Saved photo is unavailable. Choose a wallpaper again.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        binding.ivChatWallpaper.visibility = View.VISIBLE
+        wallpaperRequest = binding.ivChatWallpaper.load(file) {
+            crossfade(false)
+            listener(onSuccess = { _, _ ->
+                if (_binding != null && appliedWallpaper == choice) {
+                    binding.wallpaperScrim.visibility = View.VISIBLE
+                    applyDynamicChatTheme(choice.accent)
+                }
+            }, onError = { _, _ ->
+                if (_binding != null && appliedWallpaper == choice) {
+                    // Don't leave a broken image or a stale accent on screen.
+                    binding.ivChatWallpaper.visibility = View.GONE
+                    binding.wallpaperScrim.visibility = View.GONE
+                    Toast.makeText(this@ChatActivity, "Could not load wallpaper. Choose another photo.", Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
     }
 
     private fun applyDynamicChatTheme(hexColor: String) {
         if (_binding == null || hexColor.isEmpty()) return
         try {
-            val colorInt = Color.parseColor(hexColor)
+            var colorInt = Color.parseColor(hexColor)
+            // The outgoing message text and send icon are white in every app theme.
+            while (ColorUtils.calculateContrast(Color.WHITE, colorInt) < 4.5) {
+                colorInt = ColorUtils.blendARGB(colorInt, Color.BLACK, 0.12f)
+            }
             binding.btnSend.backgroundTintList = ColorStateList.valueOf(colorInt)
             binding.quickActionBarCard.strokeColor = colorInt
-            adapter?.dynamicThemeColor = hexColor
-            adapter?.notifyDataSetChanged()
+            val safeColor = String.format(java.util.Locale.US, "#%06X", colorInt and 0xFFFFFF)
+            if (::adapter.isInitialized && adapter.dynamicThemeColor != safeColor) {
+                adapter.dynamicThemeColor = safeColor
+                adapter.notifyDataSetChanged()
+            }
         } catch (e: Exception) {
-            Log.e("ChatActivity", "Error applying dynamic theme color", e)
+            Log.w("ChatActivity", "Invalid wallpaper accent", e)
         }
     }
 
-    private fun promptWallpaperScope(wallpaperRef: String, themeColor: String) {
+    private fun chooseWallpaperScope(onChoose: (Boolean) -> Unit) {
+        if (isFinishing || isDestroyed || wallpaperBusy) return
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Apply Wallpaper Scope 🔒")
-            .setMessage("Would you like to apply this wallpaper strictly to THIS CHAT ROOM (shared only with this connected person) or set as your default for ALL YOUR CHATS?")
-            .setPositiveButton("This Chat Only 🔒") { _, _ ->
-                applyWallpaperToThisChatOnly(wallpaperRef, themeColor)
-            }
-            .setNegativeButton("All My Chats 🌐") { _, _ ->
-                applyWallpaperToAllChats(wallpaperRef, themeColor)
-            }
+            .setTitle("Apply wallpaper")
+            .setMessage("Only visible on this device. A default wallpaper applies to chats without their own override, and replaces the override in this chat.")
+            .setPositiveButton("This chat only") { _, _ -> onChoose(false) }
+            .setNegativeButton("My default") { _, _ -> onChoose(true) }
             .setNeutralButton("Cancel", null)
             .show()
     }
 
-    private fun applyWallpaperToThisChatOnly(wallpaperRef: String, themeColor: String) {
-        setWallpaperImage(wallpaperRef)
-        applyDynamicChatTheme(themeColor)
-
-        val cid = chatId
-        if (!cid.isNullOrEmpty()) {
-            val roomUpdates = mapOf(
-                "chatWallpaperUrl" to wallpaperRef,
-                "chatThemeColor" to themeColor
-            )
-            db.collection("chats").document(cid).set(roomUpdates, com.google.firebase.firestore.SetOptions.merge())
-            Toast.makeText(this, "Wallpaper locked to THIS CHAT ONLY! Strictly private 🔒", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun applyWallpaperToAllChats(wallpaperRef: String, themeColor: String) {
+    private fun saveWallpaper(choice: WallpaperChoice?, uri: android.net.Uri? = null, asDefault: Boolean = false) {
         val uid = auth.currentUser?.uid ?: return
-        setWallpaperImage(wallpaperRef)
-        applyDynamicChatTheme(themeColor)
-
-        getSharedPreferences("unilink_wallpaper_prefs", MODE_PRIVATE)
-            .edit()
-            .putString("local_wallpaper_$uid", wallpaperRef)
-            .putString("local_theme_color_$uid", themeColor)
-            .apply()
-
-        db.collection("users").document(uid).update(
-            mapOf(
-                "chatWallpaperUrl" to wallpaperRef,
-                "defaultWallpaperUrl" to wallpaperRef,
-                "defaultThemeColor" to themeColor
-            )
-        )
-        Toast.makeText(this, "Default wallpaper updated for ALL your chats! 🌐", Toast.LENGTH_SHORT).show()
+        val key = wallpaperChatKey() ?: return
+        if (wallpaperBusy) return
+        wallpaperBusy = true
+        Toast.makeText(this, "Saving wallpaper…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    if (uri != null) wallpaperStore.savePhoto(uid, key, uri, asDefault)
+                    else wallpaperStore.save(uid, key, choice, asDefault)
+                }
+                if (_binding != null && !isFinishing && auth.currentUser?.uid == uid) {
+                    if (saved) {
+                        applySavedWallpaper(force = true)
+                        Toast.makeText(this@ChatActivity, "Wallpaper saved on this device.", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(this@ChatActivity, "Could not save wallpaper. Try another image.", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ChatActivity", "Wallpaper save failed", e)
+                if (_binding != null) Toast.makeText(this@ChatActivity, "Could not save wallpaper.", Toast.LENGTH_SHORT).show()
+            } finally {
+                wallpaperBusy = false
+            }
+        }
     }
 
     private val pickWallpaperGalleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { wallpaperUri ->
-            Toast.makeText(this, "Extracting matching chat theme color... ✨", Toast.LENGTH_SHORT).show()
-
-            try {
-                val bitmap = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                    android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, wallpaperUri))
-                } else {
-                    @Suppress("DEPRECATION")
-                    android.provider.MediaStore.Images.Media.getBitmap(contentResolver, wallpaperUri)
-                }
-                val dynamicThemeColor = ThemeUtils.extractDominantHexColor(bitmap)
-
-                // Instant visual update on screen!
-                setWallpaperImage(wallpaperUri)
-                applyDynamicChatTheme(dynamicThemeColor)
-
-                com.example.unilink.repository.StorageRepository().uploadPostImage(wallpaperUri) { imageUrl ->
-                    val finalRef = imageUrl ?: wallpaperUri.toString()
-                    promptWallpaperScope(finalRef, dynamicThemeColor)
-                }
-            } catch (e: Exception) {
-                Log.e("ChatActivity", "Error extracting wallpaper color", e)
-                setWallpaperImage(wallpaperUri)
-                promptWallpaperScope(wallpaperUri.toString(), "#06B6D4")
-            }
-        }
+        if (uri != null) chooseWallpaperScope { asDefault -> saveWallpaper(null, uri, asDefault) }
     }
 
     private fun showWallpaperPicker() {
-        val wallpapers = arrayOf(
-            "🌌 Deep Space Nebula",
-            "⚡ Sci-Fi Cyberpunk",
-            "⚡ Cyber Lightning",
-            "🔮 Aurora Purple",
-            "🌲 Emerald Forest",
-            "🌅 Sunset Amber",
-            "📷 Custom Gallery Photo"
-        )
-        val drawableNames = arrayOf(
-            "banner_nebula",
-            "banner_sci_fi",
-            "banner_lightning",
-            "bg_aura_premium",
-            "bg_mesh_gradient",
-            "bg_premium_card",
-            "CUSTOM_GALLERY"
-        )
-        val presetThemeColors = arrayOf(
-            "#A855F7",
-            "#06B6D4",
-            "#22D3EE",
-            "#EC4899",
-            "#10B981",
-            "#FACC15"
-        )
-
-        val adapter = android.widget.ArrayAdapter(this, R.layout.item_dialog_choice, wallpapers)
-
+        if (wallpaperBusy) {
+            Toast.makeText(this, "Wallpaper is being saved.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (auth.currentUser == null || wallpaperChatKey() == null) {
+            Toast.makeText(this, "Open a valid conversation first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = arrayOf("Custom gallery photo", "Deep space nebula", "Sci-fi cyberpunk",
+            "Cyber lightning", "Aurora purple", "Emerald forest", "Sunset amber",
+            "Use my default in this chat", "No wallpaper in this chat", "Clear my default wallpaper")
+        val presets = arrayOf(
+            WallpaperChoice("banner_nebula", "#A855F7"), WallpaperChoice("banner_sci_fi", "#06B6D4"),
+            WallpaperChoice("banner_lightning", "#22D3EE"), WallpaperChoice("bg_aura_premium", "#EC4899"),
+            WallpaperChoice("bg_mesh_gradient", "#10B981"), WallpaperChoice("bg_premium_card", "#FACC15"))
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Chat Wallpapers 🎨")
-            .setAdapter(adapter) { _, which ->
-                val selected = drawableNames[which]
-                if (selected == "CUSTOM_GALLERY") {
-                    pickWallpaperGalleryLauncher.launch("image/*")
-                } else {
-                    val presetColor = presetThemeColors.getOrNull(which) ?: "#A855F7"
-                    // Instant visual update on screen!
-                    setWallpaperImage(selected)
-                    applyDynamicChatTheme(presetColor)
-                    promptWallpaperScope(selected, presetColor)
+            .setTitle("Chat wallpaper")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> pickWallpaperGalleryLauncher.launch("image/*")
+                    in 1..6 -> chooseWallpaperScope { asDefault -> saveWallpaper(presets[which - 1], asDefault = asDefault) }
+                    7 -> saveWallpaper(null)
+                    8 -> saveWallpaper(WallpaperChoice(WallpaperChoice.NONE))
+                    9 -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle("Clear default wallpaper?")
+                        .setMessage("Chats with their own wallpaper will keep it.")
+                        .setPositiveButton("Clear") { _, _ ->
+                            val uid = auth.currentUser?.uid ?: return@setPositiveButton
+                            if (wallpaperStore.clearDefault(uid)) applySavedWallpaper(force = true)
+                            else Toast.makeText(this, "Could not clear default wallpaper.", Toast.LENGTH_SHORT).show()
+                        }.setNegativeButton("Cancel", null).show()
                 }
             }
+            .setNegativeButton("Close", null)
             .show()
     }
 
@@ -410,43 +403,7 @@ class ChatActivity : AppCompatActivity() {
                     binding.typingIndicator.visibility = if (isReceiverTyping) View.VISIBLE else View.GONE
                 }
 
-                if (!room.chatWallpaperUrl.isNullOrEmpty()) {
-                    setWallpaperImage(room.chatWallpaperUrl)
-                    if (!room.chatThemeColor.isNullOrEmpty()) {
-                        applyDynamicChatTheme(room.chatThemeColor)
-                    }
-                } else {
-                    loadPremiumWallpaper()
-                }
-            }
-        }
-    }
-
-    private fun loadPremiumWallpaper() {
-        val uid = auth.currentUser?.uid ?: return
-        val prefs = getSharedPreferences("unilink_wallpaper_prefs", MODE_PRIVATE)
-        val localUriString = prefs.getString("local_wallpaper_$uid", null)
-        val localThemeColor = prefs.getString("local_theme_color_$uid", null)
-
-        if (!localUriString.isNullOrEmpty()) {
-            setWallpaperImage(localUriString)
-            if (!localThemeColor.isNullOrEmpty()) {
-                applyDynamicChatTheme(localThemeColor)
-            }
-            return
-        }
-
-        userRepository.getCurrentUser { user ->
-            if (isFinishing || isDestroyed || _binding == null) return@getCurrentUser
-            val wallpaper = user?.chatWallpaperUrl ?: user?.defaultWallpaperUrl
-            val themeColor = user?.defaultThemeColor
-            if (!wallpaper.isNullOrEmpty()) {
-                setWallpaperImage(wallpaper)
-                if (!themeColor.isNullOrEmpty()) {
-                    applyDynamicChatTheme(themeColor)
-                }
-            } else {
-                binding.ivChatWallpaper.visibility = View.GONE
+                // Room snapshots are for shared chat state, never personal wallpaper settings.
             }
         }
     }
@@ -861,6 +818,11 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (_binding != null && !wallpaperBusy) applySavedWallpaper()
+    }
+
     override fun onPause() {
         super.onPause()
         chatId?.let { id ->
@@ -874,6 +836,8 @@ class ChatActivity : AppCompatActivity() {
         chatRoomListener?.remove()
         messageListener?.remove()
         duelStartListener?.remove()
+        wallpaperRequest?.dispose()
+        wallpaperRequest = null
         _binding = null
     }
 }
