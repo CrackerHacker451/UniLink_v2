@@ -124,16 +124,27 @@
 
         <ImageView
             android:id="@+id/ivChatWallpaper"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0.85"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
             android:scaleType="centerCrop"
             android:visibility="gone"
             app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
-            android:contentDescription="Chat Wallpaper" />
+            android:importantForAccessibility="no" />
+
+        <View
+            android:id="@+id/wallpaperScrim"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#33000000"
+            android:visibility="gone"
+            android:importantForAccessibility="no"
+            app:layout_constraintTop_toTopOf="@id/ivChatWallpaper"
+            app:layout_constraintBottom_toBottomOf="@id/ivChatWallpaper"
+            app:layout_constraintStart_toStartOf="@id/ivChatWallpaper"
+            app:layout_constraintEnd_toEndOf="@id/ivChatWallpaper" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvMessages"
