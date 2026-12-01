@@ -90,13 +90,17 @@ class SettingsActivity : AppCompatActivity() {
             NotificationHelper.showNotification(this, "Newton's Lobby 🔔", "This is a test notification with sound!")
         }
 
-        binding.rlSecretUnlock.setOnClickListener {
-            showRoyalUnlockDialog()
-        }
-
+        binding.rlSecretUnlock.visibility = android.view.View.GONE
+        binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
         binding.rlRoyalAdminPanel.setOnClickListener {
-            startActivity(Intent(this, AdminDashboardActivity::class.java))
+            com.example.unilink.utils.AdminAccess.check { result ->
+                if (!isFinishing && !isDestroyed) {
+                    if (result == com.example.unilink.utils.AdminAccess.Result.ALLOWED) startActivity(Intent(this, AdminDashboardActivity::class.java))
+                    else Toast.makeText(this, "Administrator access could not be verified.", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
+        binding.rlCopyToken.visibility = if (com.example.unilink.BuildConfig.DEBUG) android.view.View.VISIBLE else android.view.View.GONE
 
         binding.rlCopyToken.setOnClickListener {
             com.google.firebase.messaging.FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
@@ -254,30 +258,14 @@ class SettingsActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun showRoyalUnlockDialog() {
-        val input = android.widget.EditText(this).apply {
-            hint = "Enter Secret Code"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setPadding(40, 30, 40, 30)
+    override fun onResume() {
+        super.onResume()
+        if (!::binding.isInitialized) return
+        binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
+        com.example.unilink.utils.AdminAccess.check { result ->
+            if (!isFinishing && !isDestroyed) binding.rlRoyalAdminPanel.visibility =
+                if (result == com.example.unilink.utils.AdminAccess.Result.ALLOWED) android.view.View.VISIBLE else android.view.View.GONE
         }
-
-        AlertDialog.Builder(this)
-            .setTitle("👑 Unlock Royal Admin Portal")
-            .setMessage("Enter the secret unlock code to access system administration controls:")
-            .setView(input)
-            .setPositiveButton("Unlock") { _, _ ->
-                val code = input.text.toString().trim()
-                if (code.equals("Royal", ignoreCase = true)) {
-                    binding.rlRoyalAdminPanel.visibility = android.view.View.VISIBLE
-                    com.example.unilink.utils.HapticUtils.playHeavy(binding.root)
-                    Toast.makeText(this, "👑 Royal Admin Mode Unlocked!", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(this, AdminDashboardActivity::class.java))
-                } else {
-                    Toast.makeText(this, "Incorrect unlock code!", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun loadPreferences() {

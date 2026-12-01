@@ -35,3 +35,4 @@ jobs:
           java-version: '21'
       - run: chmod +x gradlew
       - run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - run: ./gradlew :app:testDebugUnitTest --tests 'com.example.unilink.utils.WallpaperChoiceTest' --no-daemon --stacktrace

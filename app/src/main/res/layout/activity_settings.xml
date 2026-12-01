@@ -169,15 +169,15 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="🚀 Broadcast Global Update to ALL Users"
-                            android:textColor="#FFD700"
+                            android:text="Administration · Control center"
+                            android:textColor="?attr/accentColor"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:src="@android:drawable/ic_menu_send"
-                            app:tint="#FFD700" />
+                            app:tint="?attr/accentColor" />
                     </LinearLayout>
 
                     <View

@@ -1,5 +1,6 @@
 package com.example.unilink.fragments
 
+import android.animation.LayoutTransition
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Color
@@ -71,7 +72,7 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        userRepository.getCurrentUser { }
+        setupUI()
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.swipeRefreshHome) { _, insets ->
             binding.swipeRefreshHome.updatePadding(top = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top)
@@ -91,7 +92,7 @@ class HomeFragment : Fragment() {
             layoutManager = LinearLayoutManager(context)
             adapter = postAdapter
             setHasFixedSize(true)
-            setItemViewCacheSize(30)
+            setItemViewCacheSize(8)
             overScrollMode = View.OVER_SCROLL_NEVER
             itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
                 supportsChangeAnimations = false
@@ -103,7 +104,9 @@ class HomeFragment : Fragment() {
         binding.swipeRefreshHome.apply {
             setOnRefreshListener {
                 fetchFeed()
-                postDelayed({ _binding?.swipeRefreshHome?.isRefreshing = false }, 1200)
+                postDelayed({
+                    _binding?.swipeRefreshHome?.isRefreshing = false
+                }, 10000)
             }
             setColorSchemeResources(R.color.cyan_brand, R.color.purple_brand)
         }
@@ -381,8 +384,17 @@ class HomeFragment : Fragment() {
 
     private fun fetchFeed() {
         feedListener?.remove()
-        feedListener = liveFeedRepository.observeCampusPulse { posts ->
+        feedListener = liveFeedRepository.observeCampusPulse(onError = {
             _binding?.let { binding ->
+                binding.swipeRefreshHome.isRefreshing = false
+                binding.tvFeedState.text = "Could not refresh campus feed. Pull down to retry."
+                binding.tvFeedState.isVisible = true
+            }
+        }) { posts ->
+            _binding?.let { binding ->
+                binding.swipeRefreshHome.isRefreshing = false
+                binding.tvFeedState.text = "No campus posts yet. Be the first to share an update."
+                binding.tvFeedState.isVisible = posts.isEmpty()
                 binding.rvActivityFeed.visibility = View.VISIBLE
                 postAdapter.submitList(posts) {
                     try { binding.rvActivityFeed.requestLayout() } catch (_: Exception) {}

@@ -1,766 +1,287 @@
 package com.example.unilink.ui
 
-import android.widget.Toast
+import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.unilink.models.Post
-import com.example.unilink.models.User
-import com.example.unilink.repository.AdminAuditLog
+import com.example.unilink.activities.ClubsActivity
 import com.example.unilink.repository.AdminRepository
-import com.example.unilink.repository.AppConfig
-import com.example.unilink.repository.NotificationRepository
-import com.example.unilink.repository.PostRepository
-import com.example.unilink.repository.SystemStats
-import com.example.unilink.repository.UserRepository
+import com.example.unilink.repository.AdminConsoleRepository
+import com.example.unilink.utils.AdminAccess
+import com.example.unilink.utils.ThemeUtils
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.*
+import kotlinx.coroutines.delay
+
+private fun DocumentSnapshot?.value(key: String) = this?.getString(key).orEmpty()
+private data class AdminRows(val docs: List<DocumentSnapshot> = emptyList(), val loading: Boolean = true, val error: Boolean = false)
+private data class AdminConfirmation(val title: String, val description: String, val action: () -> Unit)
+
+@Composable private fun adminRows(query: Query?, refresh: Int): AdminRows {
+    var state by remember(query, refresh) { mutableStateOf(AdminRows(loading = query != null)) }
+    DisposableEffect(query, refresh) {
+        val registration = query?.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            state = when {
+                error != null -> AdminRows(loading = false, error = true)
+                snapshot?.metadata?.isFromCache == true -> AdminRows(loading = false, error = true)
+                else -> AdminRows(snapshot?.documents.orEmpty(), false)
+            }
+        }
+        onDispose { registration?.remove() }
+    }
+    return state
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AdminDashboardScreen(
-    onNavigateBack: () -> Unit = {}
-) {
+@Composable fun AdminDashboardScreen(onNavigateBack: () -> Unit = {}) {
     val context = LocalContext.current
-    val adminRepository = remember { AdminRepository() }
-    val userRepository = remember { UserRepository() }
-    val postRepository = remember { PostRepository() }
-
-    var isAdminAuthenticated by remember { mutableStateOf(false) }
-    var securityPinInput by remember { mutableStateOf("") }
-
-    var stats by remember { mutableStateOf(SystemStats()) }
-    var appConfig by remember { mutableStateOf(AppConfig()) }
-    var auditLogs by remember { mutableStateOf<List<AdminAuditLog>>(emptyList()) }
-
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf("📊 Overview & Logs", "👥 Users & Economy", "📝 Moderation", "⚙️ Maintenance & Broadcast")
-
-    var userList by remember { mutableStateOf<List<User>>(emptyList()) }
-    var postList by remember { mutableStateOf<List<Post>>(emptyList()) }
-    var searchQuery by remember { mutableStateOf("") }
-
-    var selectedUserForCoins by remember { mutableStateOf<User?>(null) }
-    var selectedUserForVip by remember { mutableStateOf<User?>(null) }
-    var showBroadcastDialog by remember { mutableStateOf(false) }
-
-    // Live Observers
-    DisposableEffect(isAdminAuthenticated) {
-        if (!isAdminAuthenticated) return@DisposableEffect onDispose {}
-
-        val statsListener = adminRepository.observeSystemStats { newStats -> stats = newStats }
-        val configListener = adminRepository.observeAppConfig { newConfig -> appConfig = newConfig }
-        val logsListener = adminRepository.observeAuditLogs { newLogs -> auditLogs = newLogs }
-        val postsListener = postRepository.getFeed { posts -> postList = posts }
-        userRepository.getAllUsers { users -> userList = users }
-
-        onDispose {
-            statsListener.remove()
-            configListener.remove()
-            logsListener.remove()
-            postsListener.remove()
+    val auth = remember { FirebaseAuth.getInstance() }
+    val db = remember { FirebaseFirestore.getInstance() }
+    val repo = remember { AdminRepository() }
+    val console = remember { AdminConsoleRepository() }
+    var access by remember { mutableStateOf<AdminAccess.Result?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var uid by remember { mutableStateOf(auth.currentUser?.uid) }
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { current ->
+            if (uid != current.currentUser?.uid) { access = null; uid = current.currentUser?.uid }
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+    LaunchedEffect(uid, retry) {
+        access = null
+        while (true) {
+            AdminAccess.check { result -> access = result }
+            delay(60000)
         }
     }
-
-    if (!isAdminAuthenticated) {
-        // Admin Security PIN Lock Screen
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF030712)),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(80.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x33FACC15))
-                        .border(2.dp, Color(0xFFFACC15), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFFFACC15), modifier = Modifier.size(40.dp))
+    val dark = ThemeUtils.getSelectedTheme(context) != "Light"
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(
+        primary = Color(0xFF67E8F9), onPrimary = Color(0xFF073344), primaryContainer = Color(0xFF163746),
+        onPrimaryContainer = Color(0xFFA5F3FC), background = Color(0xFF080F1E), surface = Color(0xFF101B2C),
+        surfaceVariant = Color(0xFF1D2C40), onSurface = Color(0xFFEAF1FC), onSurfaceVariant = Color(0xFFB7C6D9)
+    ) else lightColorScheme(primary = Color(0xFF08788C), background = Color(0xFFF4F7FC))) {
+        if (access != AdminAccess.Result.ALLOWED) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Shield, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(18.dp))
+                    Text("Administration", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(12.dp))
+                    when (access) {
+                        null -> CircularProgressIndicator()
+                        AdminAccess.Result.DENIED -> Text("This account does not have administrator access.")
+                        else -> Text("Could not verify permissions. Connect to the internet and retry.")
+                    }
+                    if (access != null) OutlinedButton(onClick = { retry++ }) { Text("Check access again") }
+                    TextButton(onClick = onNavigateBack) { Text("Back to settings") }
                 }
+            }
+        } else key(uid) {
+            AdminWorkspace(db, repo, console, uid.orEmpty(), onNavigateBack)
+        }
+    }
+}
 
-                Text("👑 Royal Admin Security Gate", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Enter the 6-digit Admin Passcode to access system controls & database management:", color = Color.White.copy(0.7f), fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-
-                OutlinedTextField(
-                    value = securityPinInput,
-                    onValueChange = { securityPinInput = it },
-                    label = { Text("Enter Security PIN") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFFFACC15), unfocusedBorderColor = Color(0x33FFFFFF)
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = {
-                        if (securityPinInput == "051008") {
-                            isAdminAuthenticated = true
-                            Toast.makeText(context, "👑 Authenticated as Royal Admin!", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Incorrect Security PIN!", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFACC15)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
-                ) {
-                    Text("Unlock Admin Portal 🔓", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                }
-
-                TextButton(onClick = onNavigateBack) {
-                    Text("Cancel", color = Color.White.copy(0.6f))
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun AdminWorkspace(db: FirebaseFirestore, repo: AdminRepository, console: AdminConsoleRepository,
+    uid: String, back: () -> Unit) {
+    val context = LocalContext.current
+    var section by rememberSaveable { mutableStateOf("Overview") }
+    var refresh by remember { mutableIntStateOf(0) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var userFilter by rememberSaveable { mutableStateOf("All") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+    var confirmation by remember { mutableStateOf<AdminConfirmation?>(null) }
+    var selected by remember { mutableStateOf<DocumentSnapshot?>(null) }
+    var reward by remember { mutableStateOf<DocumentSnapshot?>(null) }
+    var vip by remember { mutableStateOf<DocumentSnapshot?>(null) }
+    val run: (String, ((Boolean) -> Unit) -> Unit) -> Unit = { label, action ->
+        if (!busy) {
+            busy = true; failed = false; feedback = "Saving…"
+            action { success ->
+                busy = false; failed = !success
+                feedback = if (success) label else "Action failed. Check permissions, limits and connectivity."
+                if (success) refresh++
+            }
+        }
+    }
+    val ask: (String, String, () -> Unit) -> Unit = { title, desc, action ->
+        confirmation = AdminConfirmation(title, desc, action)
+    }
+    val users = adminRows(remember(section) { if (section == "Users") db.collection("users").limit(100) else null }, refresh)
+    val posts = adminRows(remember(section) { if (section == "Moderation") db.collection("posts").orderBy("timestamp", Query.Direction.DESCENDING).limit(100) else null }, refresh)
+    val logs = adminRows(remember(section) { if (section == "Logs") db.collection("admin_audit_logs").orderBy("timestamp", Query.Direction.DESCENDING).limit(50) else null }, refresh)
+    val config = adminRows(remember(section) { if (section == "Settings") db.collection("app_config").limit(50) else null }, refresh)
+    var counts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(section, refresh) {
+        if (section == "Overview") {
+            counts = emptyMap()
+            listOf("Accounts" to "users", "Posts" to "posts", "Clubs" to "clubs", "Doubts" to "doubts", "Streams" to "live_streams", "Open club reports" to "clubReports").forEach { (label, collection) ->
+                val query: Query = if (collection == "clubReports") db.collection(collection).whereEqualTo("status", "open") else db.collection(collection)
+                query.count().get(AggregateSource.SERVER).addOnCompleteListener { task ->
+                    counts = counts + (label to if (task.isSuccessful) task.result.count.toString() else "Unavailable")
                 }
             }
         }
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF030712))
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("👑 Royal Admin Portal", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(Icons.Default.Verified, contentDescription = null, tint = Color(0xFFFACC15), modifier = Modifier.size(18.dp))
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = {
-                            context.startActivity(android.content.Intent(context, com.example.unilink.activities.ClubsActivity::class.java)
-                                .putExtra("adminMode", true))
-                        }) { Text("Clubs", color = Color(0xFF67E8F9)) }
-                        IconButton(onClick = { showBroadcastDialog = true }) {
-                            Icon(Icons.Default.Campaign, contentDescription = "Broadcast", tint = Color(0xFF06B6D4))
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0F172A))
-                )
-
-                ScrollableTabRow(
-                    selectedTabIndex = selectedTabIndex,
-                    containerColor = Color(0xFF0F172A),
-                    contentColor = Color(0xFF06B6D4),
-                    edgePadding = 16.dp,
-                    indicator = { tabPositions ->
-                        TabRowDefaults.SecondaryIndicator(
-                            Modifier.tabIndicatorOffset(tabPositions[selectedTabIndex]),
-                            color = Color(0xFF06B6D4)
-                        )
-                    }
-                ) {
-                    tabs.forEachIndexed { index, title ->
-                        Tab(
-                            selected = selectedTabIndex == index,
-                            onClick = { selectedTabIndex = index },
-                            text = {
-                                Text(
-                                    title,
-                                    color = if (selectedTabIndex == index) Color(0xFF06B6D4) else Color.White.copy(0.6f),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        )
-                    }
-                }
-
-                when (selectedTabIndex) {
-                    0 -> AdminOverviewTab(
-                        stats = stats,
-                        auditLogs = auditLogs,
-                        onGrantLakhToAll = {
-                            adminRepository.grantCoinsToAllUsers(100000) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "🎉 1 Lakh (100,000) UniCoins granted to ALL users!", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "Failed to grant UniCoins to all users", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        onPurgeStreams = {
-                            adminRepository.purgeEndedStreams { count ->
-                                Toast.makeText(context, "Purged $count ended streams 🧹", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-
-                    1 -> AdminUsersTab(
-                        users = userList.filter {
-                            it.name.contains(searchQuery, ignoreCase = true) ||
-                            it.email.contains(searchQuery, ignoreCase = true) ||
-                            it.username.contains(searchQuery, ignoreCase = true)
-                        },
-                        searchQuery = searchQuery,
-                        onSearchChange = { searchQuery = it },
-                        onSelectUserForCoins = { selectedUserForCoins = it },
-                        onSelectUserForVip = { selectedUserForVip = it },
-                        onToggleAdmin = { targetUser ->
-                            val newStatus = !targetUser.isAdmin
-                            adminRepository.toggleAdminStatus(targetUser.uid, newStatus) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "${targetUser.name} Admin Status: $newStatus", Toast.LENGTH_SHORT).show()
-                                    userRepository.getAllUsers { users -> userList = users }
-                                }
-                            }
-                        },
-                        onToggleBan = { targetUser ->
-                            adminRepository.toggleBanUser(targetUser.uid, true) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "${targetUser.name} banned!", Toast.LENGTH_SHORT).show()
-                                    userRepository.getAllUsers { users -> userList = users }
-                                }
-                            }
-                        }
-                    )
-
-                    2 -> AdminPostsTab(
-                        posts = postList,
-                        onDeletePost = { postId ->
-                            adminRepository.deletePost(postId) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "Post deleted permanently 🗑️", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    )
-
-                    3 -> AdminMaintenanceTab(
-                        appConfig = appConfig,
-                        onToggleMaintenance = { isEnabled, msg ->
-                            adminRepository.toggleMaintenanceMode(isEnabled, msg) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "Maintenance Mode set to $isEnabled", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        onSendBroadcast = { title, message, updateUrl ->
-                            NotificationRepository().sendGlobalUpdateNotification(title, message, updateUrl) { success ->
-                                if (success) {
-                                    Toast.makeText(context, "Global Push Notification Broadcasted! 🚀", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "Broadcast failed", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    )
+    }
+    androidx.activity.compose.BackHandler(enabled = section != "Overview") { section = "Overview" }
+    Scaffold(containerColor = MaterialTheme.colorScheme.background,
+        topBar = { TopAppBar(title = { Column { Text("Control center", fontWeight = FontWeight.Bold); Text("NEWTON'S LOBBY · ADMIN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } },
+            navigationIcon = { IconButton(onClick = { if (section != "Overview") section = "Overview" else back() }) { Icon(Icons.Default.ArrowBack, "Back") } },
+            actions = { IconButton(enabled = !busy, onClick = { refresh++ }) { Icon(Icons.Default.Refresh, "Refresh") } }) },
+        bottomBar = { NavigationBar(tonalElevation = 0.dp) {
+            listOf("Overview" to Icons.Default.Dashboard, "Users" to Icons.Default.People, "Moderation" to Icons.Default.Shield, "Settings" to Icons.Default.Settings).forEach { (label, icon) ->
+                NavigationBarItem(selected = section == label, onClick = { section = label; search = "" }, icon = { Icon(icon, null) }, label = { Text(label) })
+            }
+        } }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (feedback.isNotBlank()) Surface(color = if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(feedback, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    if (!busy) IconButton(onClick = { feedback = "" }) { Icon(Icons.Default.Close, "Dismiss") }
                 }
             }
-
-            // Grant UniCoins Modal Dialog
-            selectedUserForCoins?.let { targetUser ->
-                var coinInput by remember { mutableStateOf("100000") }
-
-                AlertDialog(
-                    onDismissRequest = { selectedUserForCoins = null },
-                    containerColor = Color(0xFF1E1B4B),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = Color(0xFFFACC15))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Grant UniCoins to ${targetUser.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Current Balance: ${targetUser.uniCoins} UniCoins", color = Color.White.copy(0.7f), fontSize = 12.sp)
-
-                            OutlinedTextField(
-                                value = coinInput,
-                                onValueChange = { coinInput = it },
-                                label = { Text("UniCoins Amount (Default: 100,000 / 1 Lakh)") },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                                    focusedBorderColor = Color(0xFF06B6D4), unfocusedBorderColor = Color(0x33FFFFFF)
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { coinInput = "10000" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0x3306B6D4)),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("10K 🪙", fontSize = 11.sp, color = Color.White) }
-
-                                Button(
-                                    onClick = { coinInput = "100000" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0x33FACC15)),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("1 Lakh 🪙", fontSize = 11.sp, color = Color.Yellow) }
-
-                                Button(
-                                    onClick = { coinInput = "500000" },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0x33EC4899)),
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("5 Lakhs 🪙", fontSize = 11.sp, color = Color.White) }
+            key(section) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (section) {
+                        "Overview" -> {
+                            item {
+                                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF153B50), Color(0xFF352A58))), RoundedCornerShape(24.dp)).padding(22.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.AdminPanelSettings, null, tint = Color(0xFF67E8F9), modifier = Modifier.size(32.dp))
+                                    Text("Campus operations", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                    Text("Manage users, campus content and releases from one place.", color = Color(0xFFCFDAEC))
+                                }
                             }
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                val amount = coinInput.toIntOrNull() ?: 100000
-                                adminRepository.grantCoinsToUser(targetUser.uid, amount) { success ->
-                                    if (success) {
-                                        Toast.makeText(context, "Successfully granted $amount UniCoins to ${targetUser.name}! 💰", Toast.LENGTH_LONG).show()
-                                        userRepository.getAllUsers { users -> userList = users }
-                                        selectedUserForCoins = null
-                                    } else {
-                                        Toast.makeText(context, "Failed to grant UniCoins", Toast.LENGTH_SHORT).show()
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    listOf("Accounts", "Posts", "Clubs", "Doubts", "Streams", "Open club reports").chunked(2).forEach { pair ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            pair.forEach { name -> OutlinedCard(Modifier.weight(1f), shape = RoundedCornerShape(18.dp)) {
+                                                Column(Modifier.padding(16.dp)) {
+                                                    Text(name, style = MaterialTheme.typography.labelMedium)
+                                                    Text(counts[name] ?: "…", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                                }
+                                            } }
+                                        }
                                     }
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFACC15))
-                        ) {
-                            Text("Grant UniCoins 💰", color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { selectedUserForCoins = null }) {
-                            Text("Cancel", color = Color.White.copy(0.7f))
-                        }
-                    }
-                )
-            }
-
-            // Grant VIP Level & Badges Modal Dialog
-            selectedUserForVip?.let { targetUser ->
-                var selectedLevel by remember { mutableIntStateOf(5) }
-
-                AlertDialog(
-                    onDismissRequest = { selectedUserForVip = null },
-                    containerColor = Color(0xFF160F38),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Verified, contentDescription = null, tint = Color(0xFFFACC15))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Grant Royal VIP Level 5 to ${targetUser.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Select VIP Level & Verification Badges:", color = Color.White.copy(0.7f), fontSize = 12.sp)
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                (1..5).forEach { level ->
-                                    Button(
-                                        onClick = { selectedLevel = level },
-                                        colors = ButtonDefaults.buttonColors(containerColor = if (selectedLevel == level) Color(0xFFFACC15) else Color(0x33FFFFFF)),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text("Lvl $level", fontSize = 10.sp, color = if (selectedLevel == level) Color.Black else Color.White) }
-                                }
                             }
+                            item { AdminLink("Campus clubs", "Review applications, access control and reports", Icons.Default.Groups) {
+                                context.startActivity(Intent(context, ClubsActivity::class.java).putExtra("adminMode", true))
+                            } }
+                            item { AdminLink("Audit history", "Latest 50 recorded admin actions", Icons.Default.History) { section = "Logs" } }
+                            item { AdminLink("App settings", "Maintenance, announcements and releases", Icons.Default.Settings) { section = "Settings" } }
                         }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                adminRepository.grantVipAndBadges(targetUser.uid, selectedLevel, "👑 Royal Diamond VIP") { success ->
-                                    if (success) {
-                                        Toast.makeText(context, "Granted VIP Level $selectedLevel to ${targetUser.name}!", Toast.LENGTH_SHORT).show()
-                                        userRepository.getAllUsers { users -> userList = users }
-                                        selectedUserForVip = null
+                        "Users" -> {
+                            item {
+                                Text("Account management", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                Text("Showing up to 100 accounts. Search within loaded results.", style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(search, { search = it }, label = { Text("Name, email or UID") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("All", "Admins", "VIP", "Flagged").forEach { f -> FilterChip(selected = userFilter == f, onClick = { userFilter = f }, label = { Text(f) }) }
+                                }
+                                AdminLoad(users) { refresh++ }
+                            }
+                            val filtered = users.docs.filter { d ->
+                                (search.isBlank() || (listOf(d.id, d.value("name"), d.value("username"), d.value("email")).any { it.contains(search, true) })) &&
+                                when (userFilter) { "Admins" -> d.getBoolean("isAdmin") == true; "VIP" -> d.getBoolean("isVip") == true; "Flagged" -> d.getBoolean("isBanned") == true; else -> true }
+                            }
+                            if (!users.loading && !users.error && filtered.isEmpty()) item { Text("No matching accounts.") }
+                            items(filtered, key = { it.id }) { user ->
+                                OutlinedCard(onClick = { selected = user }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Icon(Icons.Default.Person, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(user.value("name").ifBlank { "Student" }, fontWeight = FontWeight.Bold)
+                                            Text(user.value("email"), style = MaterialTheme.typography.bodySmall)
+                                            Text(listOfNotNull(if (user.getBoolean("isAdmin") == true) "Admin" else null, if (user.getBoolean("isVip") == true) "VIP" else null, if (user.getBoolean("isBanned") == true) "Flagged" else null, (user.getLong("uniCoins") ?: 0L).toString() + " coins").joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                        Icon(Icons.Default.ChevronRight, "Manage account")
                                     }
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFACC15))
-                        ) {
-                            Text("Grant VIP Pass 👑", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
                         }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { selectedUserForVip = null }) {
-                            Text("Cancel", color = Color.White.copy(0.7f))
-                        }
-                    }
-                )
-            }
-
-            // Global Broadcast Modal Dialog
-            if (showBroadcastDialog) {
-                var bTitle by remember { mutableStateOf("🚀 Mega Campus Update!") }
-                var bMsg by remember { mutableStateOf("Welcome to Newton's Lobby! Special UniCoins rewards dropped today!") }
-
-                AlertDialog(
-                    onDismissRequest = { showBroadcastDialog = false },
-                    containerColor = Color(0xFF160F38),
-                    title = {
-                        Text("📢 Send Global Broadcast Notification", color = Color.White, fontWeight = FontWeight.Bold)
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = bTitle,
-                                onValueChange = { bTitle = it },
-                                label = { Text("Title") },
-                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            OutlinedTextField(
-                                value = bMsg,
-                                onValueChange = { bMsg = it },
-                                label = { Text("Message Body") },
-                                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                showBroadcastDialog = false
-                                NotificationRepository().sendGlobalUpdateNotification(bTitle, bMsg) { success ->
-                                    if (success) {
-                                        Toast.makeText(context, "Notification Broadcasted to All Users! 🚀", Toast.LENGTH_LONG).show()
+                        "Moderation" -> {
+                            item {
+                                Text("Content moderation", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                OutlinedTextField(search, { search = it }, label = { Text("Search recent posts") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                AdminLoad(posts) { refresh++ }
+                            }
+                            items(posts.docs.filter { it.value("content").contains(search, true) || it.value("authorName").contains(search, true) }, key = { it.id }) { post ->
+                                OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(post.value("authorName").ifBlank { "Unknown author" }, fontWeight = FontWeight.Bold)
+                                        Text(post.value("content").ifBlank { "Media or empty post" })
+                                        Text(post.id, style = MaterialTheme.typography.labelSmall)
+                                        OutlinedButton(enabled = !busy, onClick = {
+                                            ask("Delete post?", "This removes the post document permanently. Related comments or uploaded media may remain.") { run("Post deleted.") { repo.deletePost(post.id, it) } }
+                                        }) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(6.dp)); Text("Delete post") }
                                     }
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4))
-                        ) {
-                            Text("Send Broadcast 🚀", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                            item { AdminLink("Club moderation", "Review clubs and student reports", Icons.Default.Flag) {
+                                context.startActivity(Intent(context, ClubsActivity::class.java).putExtra("adminMode", true))
+                            } }
                         }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showBroadcastDialog = false }) {
-                            Text("Cancel", color = Color.White.copy(0.7f))
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun AdminOverviewTab(
-    stats: SystemStats,
-    auditLogs: List<AdminAuditLog>,
-    onGrantLakhToAll: () -> Unit,
-    onPurgeStreams: () -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            // One Lakh UniCoins to ALL Users Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0x33FACC15)),
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFFACC15))
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = Color(0xFFFACC15), modifier = Modifier.size(28.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text("💰 Campus Economy Controller", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("Airdrop UniCoins directly to all student wallets", color = Color.White.copy(0.7f), fontSize = 11.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onGrantLakhToAll,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFACC15)),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Star, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Airdrop 1 Lakh to ALL 🚀", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-
-                        Button(
-                            onClick = onPurgeStreams,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0x33EC4899)),
-                            shape = RoundedCornerShape(14.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEC4899))
-                        ) {
-                            Icon(Icons.Default.CleaningServices, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Text("📊 System Stats & Live Monitor", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        }
-
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("👥 Students", "${stats.totalUsers}", Color(0xFF06B6D4), Modifier.weight(1f))
-                StatTile("🟢 Active Online", "${stats.onlineUsers}", Color(0xFF10B981), Modifier.weight(1f))
-            }
-        }
-
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("📝 Feed Posts", "${stats.totalPosts}", Color(0xFFEC4899), Modifier.weight(1f))
-                StatTile("❓ Doubts", "${stats.totalDoubts}", Color(0xFF3B82F6), Modifier.weight(1f))
-            }
-        }
-
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("🔄 Barter Items", "${stats.totalBarterItems}", Color(0xFF10B981), Modifier.weight(1f))
-                StatTile("🎥 Live Streams", "${stats.totalLiveStreams}", Color(0xFFF59E0B), Modifier.weight(1f))
-            }
-        }
-
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.History, contentDescription = null, tint = Color(0xFF06B6D4))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("🛡️ Real-Time Admin Security Audit Log", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        items(auditLogs, key = { it.logId }) { log ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0x1F1E293B)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Action: ${log.actionType}", color = Color(0xFF06B6D4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(log.adminName, color = Color.White.copy(0.6f), fontSize = 10.sp)
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(log.details, color = Color.White, fontSize = 12.sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun StatTile(title: String, value: String, accentColor: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .background(Color(0x1F1E293B), shape = RoundedCornerShape(16.dp))
-            .border(1.dp, accentColor.copy(0.3f), shape = RoundedCornerShape(16.dp))
-            .padding(16.dp)
-    ) {
-        Column {
-            Text(title, color = Color.White.copy(0.7f), fontSize = 12.sp)
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(value, color = accentColor, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-fun AdminUsersTab(
-    users: List<User>,
-    searchQuery: String,
-    onSearchChange: (String) -> Unit,
-    onSelectUserForCoins: (User) -> Unit,
-    onSelectUserForVip: (User) -> Unit,
-    onToggleAdmin: (User) -> Unit,
-    onToggleBan: (User) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            placeholder = { Text("Search student by name, username, email...", color = Color.White.copy(0.6f), fontSize = 12.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF06B6D4)) },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color(0x990F172A),
-                unfocusedContainerColor = Color(0x800F172A),
-                focusedBorderColor = Color(0xFF06B6D4),
-                unfocusedBorderColor = Color(0x33FFFFFF),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
-            ),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(users, key = { it.uid }) { user ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0x261E293B)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF06B6D4).copy(0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFF06B6D4))
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(user.name.ifEmpty { "Student" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                if (user.isAdmin) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(Icons.Default.Verified, contentDescription = "Admin", tint = Color(0xFFFACC15), modifier = Modifier.size(16.dp))
+                        "Logs" -> {
+                            item { Text("Audit history", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); AdminLoad(logs) { refresh++ } }
+                            items(logs.docs, key = { it.id }) { log ->
+                                OutlinedCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(log.value("actionType").replace('_', ' '), fontWeight = FontWeight.Bold)
+                                        Text(log.value("details"))
+                                        Text(log.value("adminName") + " · " + (log.getTimestamp("timestamp")?.toDate()?.toString() ?: "Pending"), style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
-
-                            Text("${user.email} • 🪙 ${user.uniCoins}", color = Color.White.copy(0.7f), fontSize = 11.sp)
+                            item { Text("Client-recorded logs are best effort, not a complete security audit.", style = MaterialTheme.typography.bodySmall) }
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            // Grant UniCoins Button
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x33FACC15))
-                                    .clickable { onSelectUserForCoins(user) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.MonetizationOn, contentDescription = "Grant Coins", tint = Color(0xFFFACC15), modifier = Modifier.size(18.dp))
-                            }
-
-                            // Grant VIP Pass
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x33EC4899))
-                                    .clickable { onSelectUserForVip(user) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Star, contentDescription = "VIP Pass", tint = Color(0xFFEC4899), modifier = Modifier.size(18.dp))
-                            }
-
-                            // Toggle Admin
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (user.isAdmin) Color(0x3310B981) else Color(0x333B82F6))
-                                    .clickable { onToggleAdmin(user) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Security, contentDescription = "Toggle Admin", tint = if (user.isAdmin) Color(0xFF10B981) else Color(0xFF3B82F6), modifier = Modifier.size(18.dp))
-                            }
-
-                            // Ban User
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x33EF4444))
-                                    .clickable { onToggleBan(user) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Block, contentDescription = "Ban User", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                        "Settings" -> {
+                            item { Text("System settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); AdminLoad(config) { refresh++ } }
+                            if (!config.loading && !config.error) {
+                                val settings = config.docs.firstOrNull { it.id == "system_settings" }
+                                val release = config.docs.firstOrNull { it.id == "update_info" }
+                                item { MaintenanceEditor(settings, busy) { enabled, message ->
+                                    ask("Save maintenance notice?", "This stores configuration. Existing app versions may not enforce maintenance mode.") {
+                                        run("Maintenance settings saved.") { repo.toggleMaintenanceMode(enabled, message, it) }
+                                    }
+                                } }
+                                item { ReleaseEditor(release, busy) { version, title, message, url, force ->
+                                    ask("Publish release settings?", "Version code: $version. Mandatory update: $force. Verify the download link before publishing.") {
+                                        run("Release settings saved.") { console.release(version, title, message, url, force, it) }
+                                    }
+                                } }
+                                item { BroadcastEditor(busy) { title, message ->
+                                    ask("Send to all accounts?", "Queues an announcement for up to 400 accounts. Does not alter app update settings. Push delivery is not guaranteed.") {
+                                        run("Announcement queued in inboxes.") { console.broadcast(title, message, it) }
+                                    }
+                                } }
                             }
                         }
                     }
@@ -768,146 +289,117 @@ fun AdminUsersTab(
             }
         }
     }
+    selected?.let { user ->
+        val isAdmin = user.getBoolean("isAdmin") == true
+        val flagged = user.getBoolean("isBanned") == true
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text(user.value("name").ifBlank { "Account" }) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(user.value("email")); Text("UID: " + user.id, style = MaterialTheme.typography.bodySmall)
+                Button(enabled = !busy, onClick = { selected = null; reward = user }, modifier = Modifier.fillMaxWidth()) { Text("Grant UniCoins") }
+                OutlinedButton(enabled = !busy, onClick = { selected = null; vip = user }, modifier = Modifier.fillMaxWidth()) { Text("Grant VIP") }
+                if (user.id != uid) {
+                    OutlinedButton(enabled = !busy, onClick = {
+                        selected = null
+                        ask(if (isAdmin) "Revoke admin role?" else "Grant admin role?", "Changes this account's stored administrator role. Verified reserved email access is separate.") {
+                            run("Administrator role updated.") { repo.toggleAdminStatus(user.id, !isAdmin, it) }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (isAdmin) "Revoke admin role" else "Grant admin role") }
+                    OutlinedButton(enabled = !busy, onClick = {
+                        selected = null
+                        ask(if (flagged) "Clear account flag?" else "Flag account?", "Records the moderation flag. It does not disable Firebase sign-in or enforce an app-wide ban.") {
+                            run("Account flag updated.") { repo.toggleBanUser(user.id, !flagged, it) }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(if (flagged) "Clear flag" else "Flag account") }
+                }
+            } }, confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } })
+    }
+    reward?.let { user ->
+        var amount by remember(user.id) { mutableStateOf("") }
+        val number = amount.toIntOrNull()
+        AlertDialog(onDismissRequest = { if (!busy) reward = null }, title = { Text("Grant UniCoins") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Recipient: " + user.value("name"))
+                Text("Current balance: " + (user.getLong("uniCoins") ?: 0L) + " · Maximum balance 5,000")
+                OutlinedTextField(amount, { amount = it.filter(Char::isDigit).take(4) }, label = { Text("Amount") }, singleLine = true)
+            } }, confirmButton = { Button(enabled = !busy && number != null && number in 1..5000 && (user.getLong("uniCoins") ?: 0L) + number <= 5000, onClick = {
+                val n = number ?: return@Button
+                run("Coins granted.") { done -> repo.grantCoinsToUser(user.id, n) { ok -> if (ok) reward = null; done(ok) } }
+            }) { Text("Grant") } }, dismissButton = { TextButton(enabled = !busy, onClick = { reward = null }) { Text("Cancel") } })
+    }
+    vip?.let { user ->
+        var level by remember(user.id) { mutableIntStateOf(1) }
+        AlertDialog(onDismissRequest = { if (!busy) vip = null }, title = { Text("Grant VIP access") },
+            text = { Column { Text(user.value("name")); Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { (1..5).forEach { n -> FilterChip(selected = level == n, onClick = { level = n }, label = { Text(n.toString()) }) } } } },
+            confirmButton = { Button(enabled = !busy, onClick = { run("VIP granted.") { done -> repo.grantVipAndBadges(user.id, level, "Royal VIP") { ok -> if (ok) vip = null; done(ok) } } }) { Text("Grant VIP") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { vip = null }) { Text("Cancel") } })
+    }
+    confirmation?.let { c -> AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(c.title) }, text = { Text(c.description) },
+        confirmButton = { Button(enabled = !busy, onClick = { confirmation = null; c.action() }) { Text("Confirm") } },
+        dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Cancel") } }) }
 }
 
-@Composable
-fun AdminPostsTab(
-    posts: List<Post>,
-    onDeletePost: (String) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(posts, key = { it.postId }) { post ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0x261E293B)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Author: ${post.authorName}", color = Color(0xFF06B6D4), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(post.content, color = Color.White, fontSize = 13.sp)
-                    }
-
-                    IconButton(onClick = { onDeletePost(post.postId) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Post", tint = Color(0xFFEF4444))
-                    }
-                }
-            }
+@Composable private fun AdminLink(title: String, description: String, icon: ImageVector, action: () -> Unit) {
+    OutlinedCard(onClick = action, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.Bold); Text(description, style = MaterialTheme.typography.bodySmall) }
+            Icon(Icons.Default.ChevronRight, null)
         }
     }
 }
 
-@Composable
-fun AdminMaintenanceTab(
-    appConfig: AppConfig,
-    onToggleMaintenance: (Boolean, String) -> Unit,
-    onSendBroadcast: (title: String, message: String, updateUrl: String) -> Unit
-) {
-    var titleText by remember { mutableStateOf("🚀 Important Campus Announcement") }
-    var messageText by remember { mutableStateOf("UniLink Admin has released new rewards and feature updates for all students!") }
-    var updateUrlText by remember { mutableStateOf("https://github.com/CrackerHacker451/UniLink_v2/releases/download/v2.0/app-debug.apk") }
-    var maintMsg by remember { mutableStateOf(appConfig.maintenanceMessage) }
+@Composable private fun AdminLoad(rows: AdminRows, retry: () -> Unit) {
+    when {
+        rows.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        rows.error -> Column { Text("Live data unavailable. Check connection or permissions.", color = MaterialTheme.colorScheme.error); TextButton(onClick = retry) { Text("Retry") } }
+        rows.docs.isEmpty() -> Text("No records found.", style = MaterialTheme.typography.bodySmall)
+    }
+}
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = if (appConfig.isMaintenanceMode) Color(0x4D371B1B) else Color(0x261E293B)),
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, if (appConfig.isMaintenanceMode) Color(0xFFEF4444) else Color(0xFF10B981))
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Build, contentDescription = null, tint = if (appConfig.isMaintenanceMode) Color(0xFFEF4444) else Color(0xFF10B981), modifier = Modifier.size(28.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text("⚙️ Scheduled Maintenance Controller", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("Status: ${if (appConfig.isMaintenanceMode) "ACTIVE (App Locked for Non-Admins)" else "NORMAL (Operational)"}", color = Color.White.copy(0.7f), fontSize = 11.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    OutlinedTextField(
-                        value = maintMsg,
-                        onValueChange = { maintMsg = it },
-                        label = { Text("Maintenance Notice Message") },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
-                        onClick = { onToggleMaintenance(!appConfig.isMaintenanceMode, maintMsg) },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (appConfig.isMaintenanceMode) Color(0xFF10B981) else Color(0xFFEF4444)),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (appConfig.isMaintenanceMode) "Disable Maintenance Mode ✅" else "Enable Maintenance Mode 🔒", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+@Composable private fun MaintenanceEditor(doc: DocumentSnapshot?, busy: Boolean, save: (Boolean, String) -> Unit) {
+    var enabled by remember(doc?.getBoolean("isMaintenanceMode")) { mutableStateOf(doc?.getBoolean("isMaintenanceMode") == true) }
+    var message by remember(doc?.value("maintenanceMessage")) { mutableStateOf(doc.value("maintenanceMessage")) }
+    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Maintenance notice", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) { Text(if (enabled) "Maintenance configured" else "Normal operation", Modifier.weight(1f)); Switch(enabled = !busy, checked = enabled, onCheckedChange = { enabled = it }) }
+            OutlinedTextField(message, { message = it.take(500) }, label = { Text("Notice") }, modifier = Modifier.fillMaxWidth())
+            Text("Configuration only; does not enforce a server-side lock.", style = MaterialTheme.typography.bodySmall)
+            Button(enabled = !busy && (!enabled || message.isNotBlank()), onClick = { save(enabled, message.trim()) }, modifier = Modifier.fillMaxWidth()) { Text("Save notice") }
         }
-
-        item {
-            Text("🚀 Global Push Notification Broadcast", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+@Composable private fun ReleaseEditor(doc: DocumentSnapshot?, busy: Boolean, save: (Int, String, String, String, Boolean) -> Unit) {
+    var version by remember(doc?.getLong("minVersionCode")) { mutableStateOf(doc?.getLong("minVersionCode")?.toString().orEmpty()) }
+    var title by remember(doc?.value("updateTitle")) { mutableStateOf(doc.value("updateTitle")) }
+    var message by remember(doc?.value("updateMessage")) { mutableStateOf(doc.value("updateMessage")) }
+    var url by remember(doc?.value("updateUrl")) { mutableStateOf(doc.value("updateUrl")) }
+    var force by remember(doc?.getBoolean("isForceUpdate")) { mutableStateOf(doc?.getBoolean("isForceUpdate") == true) }
+    val number = version.toIntOrNull()
+    val uri = android.net.Uri.parse(url.trim())
+    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("App release", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Enter the actual APK versionCode, not a timestamp.", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(version, { version = it.filter(Char::isDigit).take(10) }, label = { Text("Minimum version code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(title, { title = it.take(120) }, label = { Text("Update title") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(message, { message = it.take(1000) }, label = { Text("Release message") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(url, { url = it.take(1500) }, label = { Text("HTTPS download URL") }, modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Mandatory update", Modifier.weight(1f)); Switch(checked = force, onCheckedChange = { force = it }, enabled = !busy) }
+            Button(enabled = !busy && number != null && number > 0 && title.isNotBlank() && message.isNotBlank() && uri.scheme == "https" && !uri.host.isNullOrBlank(), onClick = { number?.let { save(it, title.trim(), message.trim(), url.trim(), force) } }, modifier = Modifier.fillMaxWidth()) { Text("Publish release") }
         }
-
-        item {
-            OutlinedTextField(
-                value = titleText,
-                onValueChange = { titleText = it },
-                label = { Text("Broadcast Title") },
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        item {
-            OutlinedTextField(
-                value = messageText,
-                onValueChange = { messageText = it },
-                label = { Text("Broadcast Message") },
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        item {
-            OutlinedTextField(
-                value = updateUrlText,
-                onValueChange = { updateUrlText = it },
-                label = { Text("APK Update / Release Download URL") },
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        item {
-            Button(
-                onClick = { onSendBroadcast(titleText, messageText, updateUrlText) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF06B6D4)),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                Icon(Icons.Default.Campaign, contentDescription = null, tint = Color.Black)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Send Global Push Notification 🚀", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
+    }
+}
+@Composable private fun BroadcastEditor(busy: Boolean, send: (String, String) -> Unit) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("") }
+    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Campus announcement", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(message, { message = it.take(1000) }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+            Text("All accounts · Maximum 400 · Inbox delivery first", style = MaterialTheme.typography.bodySmall)
+            Button(enabled = !busy && title.isNotBlank() && message.isNotBlank(), onClick = { send(title.trim(), message.trim()) }, modifier = Modifier.fillMaxWidth()) { Text("Review and send") }
         }
     }
 }

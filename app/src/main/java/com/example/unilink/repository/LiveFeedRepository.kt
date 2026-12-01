@@ -8,8 +8,12 @@ class LiveFeedRepository {
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
 
-    fun observeCampusPulse(tagFilter: String? = null, onUpdate: (List<Post>) -> Unit): com.google.firebase.firestore.ListenerRegistration {
+    fun observeCampusPulse(tagFilter: String? = null, onError: ((Exception) -> Unit)? = null, onUpdate: (List<Post>) -> Unit): com.google.firebase.firestore.ListenerRegistration {
         return db.collection("posts").addSnapshotListener { snapshot, e ->
+            if (e != null) {
+                onError?.invoke(e)
+                return@addSnapshotListener
+            }
             val firestorePosts = if (e == null && snapshot != null && !snapshot.isEmpty) {
                 snapshot.mapNotNull { doc ->
                     try {
@@ -55,7 +59,7 @@ class LiveFeedRepository {
                 emptyList()
             }
 
-            var posts = if (firestorePosts.isNotEmpty()) firestorePosts else getSampleCampusPulsePosts()
+            var posts = firestorePosts
 
             // Filter out system notifications & Campus Live+ broadcast alerts (only show real user posts)
             posts = posts.filter {
@@ -64,11 +68,7 @@ class LiveFeedRepository {
                 !it.authorName.contains("Campus Live", ignoreCase = true)
             }
 
-            if (posts.isEmpty()) {
-                posts = getSampleCampusPulsePosts()
-            }
-
-            if (!tagFilter.isNullOrEmpty() && tagFilter != "All") {
+             if (!tagFilter.isNullOrEmpty() && tagFilter != "All") {
                 posts = posts.filter { it.tag.contains(tagFilter, ignoreCase = true) }
             }
 

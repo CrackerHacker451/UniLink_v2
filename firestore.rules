@@ -94,8 +94,8 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() &&
         (
-          (request.auth.token.email != null &&
-           request.auth.token.email_verified == true &&
+          (request.auth.token.get('email', '') != '' &&
+           request.auth.token.get('email_verified', false) == true &&
            (request.auth.token.email == "laltesh@unilink.app" || request.auth.token.email == "admin@nl-lobby.app")) ||
           (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true)
@@ -158,13 +158,14 @@ service cloud.firestore {
                        hasRequiredFields(['uid', 'name', 'username', 'email', 'userType', 'isOnline', 'uniCoins', 'createdAt']) &&
                        isValidUserData(request.resource.data) &&
                        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false || isAdmin()) &&
+                       (!('isBanned' in request.resource.data) || request.resource.data.isBanned == false || isAdmin()) &&
                        (!('userType' in request.resource.data) || request.resource.data.userType != 'Admin' || isAdmin());
 
       allow update: if (isOwner(userId) || isAdmin()) &&
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(worldFields()) &&
                        isValidUserData(request.resource.data) &&
                        uidNotModified() &&
-                       (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == resource.data.get('isAdmin', false) || isAdmin()) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin','isBanned']) || isAdmin()) &&
                        (!('userType' in request.resource.data) || request.resource.data.userType == resource.data.get('userType', 'Student') || isAdmin());
 
       // Allow authenticated peers to update social links, vouches, location sync & FCM tokens with field-level restriction
@@ -376,7 +377,15 @@ service cloud.firestore {
 
     // Admin Security Audit Logs
     match /admin_audit_logs/{logId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        request.resource.data.keys().hasAll(['logId','adminUid','adminName','actionType','targetId','details','timestamp']) &&
+        request.resource.data.keys().hasOnly(['logId','adminUid','adminName','actionType','targetId','details','timestamp']) &&
+        request.resource.data.logId == logId && request.resource.data.adminUid == request.auth.uid &&
+        request.resource.data.adminName is string && request.resource.data.actionType is string &&
+        request.resource.data.targetId is string && request.resource.data.details is string &&
+        request.resource.data.details.size() <= 2000 && request.resource.data.timestamp == request.time;
+      allow update, delete: if false;
     }
 
     // Notifications
@@ -414,11 +423,14 @@ service cloud.firestore {
     function clubActive(cid) {
       return clubDoc(cid).status == 'active';
     }
-    function clubMember(cid) {
-      return isSignedIn() && (clubOwner(cid) || clubRole(cid) in ['admin', 'moderator', 'member']);
+    // Approved clubs are open to signed-in users. Legacy records retain staff roles and bans.
+    function clubParticipant(cid) {
+      let accessPath = /databases/$(database)/documents/clubs/$(cid)/clubMembers/$(request.auth.uid);
+      return clubOwner(cid) || !exists(accessPath) ||
+        !(get(accessPath).data.status in ['banned','removed']);
     }
     function clubContentReader(cid) {
-      return isSignedIn() && (isAdmin() || (clubActive(cid) && clubMember(cid)));
+      return isSignedIn() && (isAdmin() || (clubActive(cid) && clubParticipant(cid)));
     }
     function clubText(value, min, max) {
       return value is string && value.size() >= min && value.size() <= max;
@@ -471,26 +483,27 @@ service cloud.firestore {
         }
         allow get: if isSignedIn() && (request.auth.uid == uid || clubManager(cid));
         allow list: if clubManager(cid);
-        allow create: if isSignedIn() && clubActive(cid) && uid == request.auth.uid &&
-          !clubOwner(cid) && validMember(request.resource.data) &&
-          request.resource.data.role == 'member' &&
-          request.resource.data.createdAt == request.time &&
-          request.resource.data.status == (clubDoc(cid).joinPolicy == 'open' ? 'active' : 'pending');
+        // Only managers create access records; students never need to join.
+        allow create: if isSignedIn() && clubActive(cid) && clubManager(cid) &&
+          uid != request.auth.uid && uid != clubDoc(cid).ownerUid &&
+          validMember(request.resource.data) && request.resource.data.createdAt == request.time &&
+          ((request.resource.data.status == 'banned' && request.resource.data.role == 'member') ||
+           ((isAdmin() || clubOwner(cid)) && request.resource.data.status == 'active' &&
+             request.resource.data.role in ['admin','moderator']));
         allow update: if isSignedIn() && clubActive(cid) && validMember(request.resource.data) &&
-          uid != clubDoc(cid).ownerUid &&
-          request.resource.data.createdAt == resource.data.createdAt && (
-            (uid == request.auth.uid &&
-             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','role','displayName','updatedAt','updatedBy']) &&
-             request.resource.data.role == 'member' &&
-             ((resource.data.status in ['active','pending'] && request.resource.data.status == 'left') ||
-              (resource.data.status == 'left' && request.resource.data.status == (clubDoc(cid).joinPolicy == 'open' ? 'active' : 'pending')))) ||
-            (uid != request.auth.uid && request.resource.data.displayName == resource.data.displayName &&
-             (isAdmin() || clubOwner(cid) ||
-              (clubRole(cid) == 'admin' && resource.data.role == 'member' && request.resource.data.role == 'member' &&
-               resource.data.status != 'banned')) &&
-             ((resource.data.status == 'pending' && request.resource.data.status in ['active','rejected'] && request.resource.data.role == 'member') ||
-              (resource.data.status == 'active' && request.resource.data.status in ['active','removed','banned']) ||
-              (resource.data.status in ['rejected','removed','banned'] && request.resource.data.status == 'active' && request.resource.data.role == 'member')))
+          uid != clubDoc(cid).ownerUid && request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.displayName == resource.data.displayName && (
+            // A staff member may voluntarily relinquish privileges.
+            (uid == request.auth.uid && resource.data.status == 'active' &&
+             resource.data.role in ['admin','moderator'] &&
+             request.resource.data.status == 'left' && request.resource.data.role == 'member') ||
+            (uid != request.auth.uid && (
+              ((isAdmin() || clubOwner(cid)) &&
+                request.resource.data.status in ['active','banned','removed']) ||
+              (clubRole(cid) == 'admin' && resource.data.role == 'member' &&
+                request.resource.data.role == 'member' && resource.data.status != 'banned' &&
+                request.resource.data.status in ['active','banned','removed'])
+            ))
           );
         allow delete: if false;
       }
@@ -537,7 +550,7 @@ service cloud.firestore {
 
       match /discussion/{mid} {
         allow read: if clubContentReader(cid);
-        allow create: if clubActive(cid) && clubMember(cid) &&
+        allow create: if isSignedIn() && clubActive(cid) && clubParticipant(cid) &&
           request.resource.data.keys().hasOnly(['authorUid','displayName','body','hidden','createdAt','updatedAt','updatedBy']) &&
           request.resource.data.authorUid == request.auth.uid &&
           clubText(request.resource.data.displayName, 1, 100) && clubText(request.resource.data.body, 1, 2000) &&
@@ -599,11 +612,11 @@ service cloud.firestore {
           }
           allow get: if clubContentReader(cid) && (request.auth.uid == uid || clubStaff(cid));
           allow list: if clubContentReader(cid) && clubStaff(cid);
-          allow create: if clubActive(cid) && clubMember(cid) && request.auth.uid == uid &&
+          allow create: if isSignedIn() && clubActive(cid) && clubParticipant(cid) && request.auth.uid == uid &&
             rsvpOpen() && request.resource.data.keys().hasOnly(['uid','displayName','createdAt']) &&
             request.resource.data.uid == uid && clubText(request.resource.data.displayName, 1, 100) &&
             request.resource.data.createdAt == request.time;
-          allow delete: if clubActive(cid) && clubMember(cid) && request.auth.uid == uid && rsvpOpen();
+          allow delete: if isSignedIn() && clubActive(cid) && clubParticipant(cid) && request.auth.uid == uid && rsvpOpen();
           allow update: if false;
         }
       }
