@@ -28,6 +28,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -1024,7 +1028,6 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
-<<<<<<< HEAD
 @Composable private fun MembershipCard(clubId: String, clubName: String, uid: String, name: String, role: String, dismiss: () -> Unit) {
     val bitmap = remember(clubId, uid) {
         try {
@@ -1042,7 +1045,8 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
             else Text("QR unavailable")
             Text("For staff-assisted check-in. Contains your club and account ID; do not share publicly. Not an official university ID or proof of identity.")
         } }, confirmButton = { TextButton(onClick = dismiss) { Text("Close") } })
-=======
+}
+
 @Composable private fun AccessRecordForm(busy: Boolean, canAssignStaff: Boolean, ownUid: String, ownerUid: String, dismiss: () -> Unit, save: (String, String) -> Unit) {
     var account by remember { mutableStateOf("") }
     var role by remember { mutableStateOf(if (canAssignStaff) "moderator" else "banned") }
@@ -1057,5 +1061,4 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
             }
         } }, confirmButton = { Button(enabled = valid && !busy, onClick = { save(id, role) }) { Text(if (busy) "Saving…" else "Save") } },
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
->>>>>>> origin/main
 }
