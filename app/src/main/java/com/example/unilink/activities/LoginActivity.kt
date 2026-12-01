@@ -78,19 +78,26 @@ class LoginActivity : AppCompatActivity() {
 
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setView(dialogView)
-            .setPositiveButton("Sync Account") { _, _ ->
+            .setPositiveButton(R.string.shared_account_sign_in) { _, _ ->
                 val username = etUsername.text.toString().trim()
-                val password = etPassword.text.toString().trim()
+                val password = etPassword.text.toString()
                 if (username.isNotEmpty() && password.isNotEmpty()) {
                     signInWithNewton(username, password)
                 }
             }
             .setNegativeButton("Cancel", null)
+            .setNeutralButton(R.string.shared_account_create) { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://newtonslobby.com/#signup")))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            }
             .show()
     }
 
     private fun signInWithNewton(username: String, password: String) {
-        val email = "$username@nl-lobby.app"
+        val email = if ('@' in username) username else "$username@nl-lobby.app"
         showLoading(show = true, status = "Verifying with Newton's Lobby...")
         
         auth.signInWithEmailAndPassword(email, password)
@@ -99,7 +106,7 @@ class LoginActivity : AppCompatActivity() {
                     handleUserSync()
                 } else {
                     showLoading(show = false)
-                    Toast.makeText(this, "Login Failed: ${task.exception?.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, R.string.shared_account_login_failed, Toast.LENGTH_LONG).show()
                 }
             }
     }

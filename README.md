@@ -11,6 +11,22 @@
 
 ---
 
+## Website companion
+
+[Open Newton's Lobby on the web](https://newtonslobby.com/#teams). Android and the website use Firebase project `uni-link-b7f2c` and the same Firebase UID when the user chooses the same sign-in provider and account. Android accepts the full email address used on the website or an existing Newton username.
+
+Team Squads reads and writes Firestore `projects/{projectId}` directly. New writes no longer mirror teams to `hl_teams` or `hackathon_teams`, and existing data stays in place. Writes require verified email or the app's server-issued human verification. Firebase enforces the owner and team capacity.
+
+This repository owns the combined Firestore and Storage rules. Deploy only those rules here for the web integration and deploy Hosting separately from the [website repository](https://github.com/CrackerHacker451/newtonslobby).
+
+```bash
+firebase deploy --only firestore:rules,storage --project uni-link-b7f2c
+```
+
+Test this configuration and both clients in staging before a production rollout.
+
+---
+
 ## 🌐 World ID Agent Pass & IDKit Track Qualifications ($12,500 Total Prize Pool)
 
 Newton's Lobby integrates **World ID Agent Pass** (`https://auth.world.org/`) and **IDKit Proportional Trust Assurance** with App ID **`app_ce59eafb4c64fb4dff9ac783c593702a`**.
