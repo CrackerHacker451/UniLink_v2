@@ -31,7 +31,7 @@ data class WallpaperChoice(val ref: String, val accent: String = "") {
             val color = parts.getOrNull(1).orEmpty().takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }.orEmpty()
             return WallpaperChoice(ref, color)
         }
-        fun resolve(override: WallpaperChoice?, default: WallpaperChoice?): WallpaperChoice? = override ?: default
+        fun resolve(chatOverride: WallpaperChoice?, default: WallpaperChoice?): WallpaperChoice? = chatOverride ?: default
     }
     fun encode() = "$ref|$accent"
 }
