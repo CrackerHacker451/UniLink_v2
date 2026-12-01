@@ -257,7 +257,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putInt("main_tab", binding.bottomNavigation.selectedItemId)
+        if (::binding.isInitialized) outState.putInt("main_tab", binding.bottomNavigation.selectedItemId)
         super.onSaveInstanceState(outState)
     }
 
@@ -322,15 +322,9 @@ class MainActivity : AppCompatActivity() {
                             val zeroGResp = com.example.unilink.zerog.ZeroGAiService.run0GInference(this@MainActivity, prompt)
                             if (!dialog.isShowing) return@launch
                             
-                            val formatted0GResponse = "${zeroGResp.resultText}\n\n" +
-                                    "-----------------------------\n" +
-                                    "🌐 0G Private Computer Verified Inference\n" +
-                                    "• 0G Request ID: ${zeroGResp.requestId}\n" +
-                                    "• Model: ${zeroGResp.model} (Qwen Omni / 0gm-1.0)\n" +
-                                    "• 0G Storage CID: ${zeroGResp.zeroGStorageCid}\n" +
-                                    "• 0G Chain EVM Settlement: ${zeroGResp.chainSettlementTx.take(18)}...\n" +
-                                    "• iAI Credits Deducted: -${zeroGResp.creditsDeducted} (Balance: ${String.format(java.util.Locale.US, "%.3f", zeroGResp.remainingCredits)} iAI Credits)"
-
+                            // The current service generates local placeholder proof identifiers.
+                            // Never present those identifiers as verified chain evidence.
+                            val formatted0GResponse = zeroGResp.resultText + "\n\nVerification status: not independently verified."
                             adapter.addMessage(com.example.unilink.adapters.AiMessage(text = formatted0GResponse, isUser = false))
                             aiBinding.rvAiChat.smoothScrollToPosition(adapter.itemCount - 1)
                             aiBinding.tvZeroGCredits.text = "${String.format(java.util.Locale.US, "%.3f", zeroGResp.remainingCredits)} iAI Credits"
