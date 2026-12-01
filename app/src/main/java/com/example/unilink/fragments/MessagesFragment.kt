@@ -28,6 +28,11 @@ class MessagesFragment : Fragment() {
     private var chatsListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var allChats = listOf<com.example.unilink.models.ChatRoom>()
     private lateinit var chatAdapter: ChatRoomAdapter
+    private var chatGeneration = 0
+    private var profileListener: com.google.firebase.firestore.ListenerRegistration? = null
+    private var rawChats = listOf<com.example.unilink.models.ChatRoom>()
+    private var blockedIds = emptySet<String>()
+    private var profileReady = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentMessagesBinding.inflate(inflater, container, false)
@@ -49,11 +54,7 @@ class MessagesFragment : Fragment() {
 
         binding.btnNewChat.setOnClickListener {
             if (_binding == null) return@setOnClickListener
-            // Navigate to Search to find users to chat with
-            parentFragmentManager.beginTransaction()
-                .replace(R.id.fragmentContainer, SearchFragment())
-                .addToBackStack(null)
-                .commit()
+            (activity as? com.example.unilink.activities.MainActivity)?.openMainTab(R.id.nav_search)
         }
     }
 
@@ -102,35 +103,49 @@ class MessagesFragment : Fragment() {
 
     private fun fetchChats() {
         chatsListener?.remove()
-        chatsListener = chatRepository.getRecentChats { chats ->
-            if (_binding == null) return@getRecentChats
-            userRepository.getCurrentUser { currentUser ->
-                if (_binding == null) return@getCurrentUser
-                val blockedByMe = currentUser?.blockedUsers ?: emptyList()
-                
-                // Filter out chats where the other person is blocked by me
-                allChats = chats.filter { room ->
-                    if (room.isGroup) true
-                    else {
-                        val otherId = room.participants.firstOrNull { it != auth.currentUser?.uid }
-                        !blockedByMe.contains(otherId)
-                    }
-                }
-                
-                filterChats(binding.etSearchMessages.text.toString())
-            }
+        profileListener?.remove()
+        val generation = ++chatGeneration
+        rawChats = emptyList()
+        profileReady = false
+        profileListener = userRepository.observeCurrentUser { user ->
+            if (_binding == null || generation != chatGeneration || user == null) return@observeCurrentUser
+            blockedIds = user.blockedUsers.toSet()
+            profileReady = true
+            applyChatPrivacy()
         }
+        chatsListener = chatRepository.getRecentChats(onError = {
+            if (_binding != null && generation == chatGeneration) {
+                binding.tvEmptyChats.text = "Couldn't refresh conversations. Reopen Chat to retry."
+                binding.tvEmptyChats.visibility = View.VISIBLE
+            }
+        }) { chats ->
+            if (_binding == null || generation != chatGeneration) return@getRecentChats
+            rawChats = chats
+            applyChatPrivacy()
+        }
+    }
+
+    private fun applyChatPrivacy() {
+        if (_binding == null || !profileReady) return
+        allChats = rawChats.filter { room ->
+            room.isGroup || room.participants.none { it != auth.currentUser?.uid && it in blockedIds }
+        }
+        filterChats(binding.etSearchMessages.text.toString())
     }
 
     private fun updateUI(chats: List<com.example.unilink.models.ChatRoom>) {
         if (_binding == null) return
         chatAdapter.updateList(chats)
+        binding.tvEmptyChats.text = if (binding.etSearchMessages.text.isNullOrBlank()) "No conversations yet. Start a new chat." else "No matching conversations."
         binding.tvEmptyChats.visibility = if (chats.isEmpty()) View.VISIBLE else View.GONE
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
+        chatGeneration++
         chatsListener?.remove()
+        profileListener?.remove()
+        _binding?.rvChats?.adapter = null
         _binding = null
     }
 }

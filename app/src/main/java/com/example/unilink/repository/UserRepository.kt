@@ -129,28 +129,19 @@ class UserRepository {
 
     fun getAllUsers(onResult: (List<User>) -> Unit) {
         val currentUid = auth.currentUser?.uid
-
-        // 1. Instant 0ms local disk cache return
-        db.collection("users").get(com.google.firebase.firestore.Source.CACHE)
-            .addOnSuccessListener { cacheSnap ->
-                if (cacheSnap != null && !cacheSnap.isEmpty) {
-                    val cached = cacheSnap.mapNotNull { doc -> parseUserFromDoc(doc, "users") }
-                        .filter { it.uid.isNotEmpty() && it.uid != currentUid }
-                    if (cached.isNotEmpty()) onResult(cached)
+        val query = db.collection("users").limit(100)
+        // Deliver cache first, then server. A failed refresh must not erase cached results.
+        query.get(com.google.firebase.firestore.Source.CACHE).addOnCompleteListener { cacheTask ->
+            val cached = if (cacheTask.isSuccessful) cacheTask.result?.mapNotNull { parseUserFromDoc(it, "users") }
+                ?.filter { it.uid.isNotEmpty() && it.uid != currentUid }.orEmpty() else emptyList()
+            if (cached.isNotEmpty()) onResult(cached.sortedByDescending { it.totalXp })
+            query.get(com.google.firebase.firestore.Source.SERVER)
+                .addOnSuccessListener { docs ->
+                    onResult(docs.mapNotNull { parseUserFromDoc(it, "users") }
+                        .filter { it.uid.isNotEmpty() && it.uid != currentUid }.sortedByDescending { it.totalXp })
                 }
-            }
-
-        // 2. Fetch fresh users from main collection
-        db.collection("users").limit(100).get()
-            .addOnSuccessListener { documents ->
-                val users = documents.mapNotNull { doc -> parseUserFromDoc(doc, "users") }
-                    .filter { it.uid.isNotEmpty() && it.uid != currentUid }
-                    .sortedByDescending { it.totalXp }
-                onResult(users)
-            }
-            .addOnFailureListener {
-                onResult(emptyList())
-            }
+                .addOnFailureListener { if (cached.isEmpty()) onResult(emptyList()) }
+        }
     }
 
     private fun parseUserFromDoc(doc: com.google.firebase.firestore.DocumentSnapshot, colName: String): User {

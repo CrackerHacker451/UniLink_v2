@@ -33,6 +33,8 @@ class SearchFragment : Fragment() {
     private lateinit var studentAdapter: StudentGridAdapter
     private lateinit var pulseAdapter: PostAdapter
     private var pulseListener: ListenerRegistration? = null
+    private val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val filterTask = Runnable { if (_binding != null) applyFilters() }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentSearchBinding.inflate(inflater, container, false)
@@ -90,7 +92,8 @@ class SearchFragment : Fragment() {
         binding.etSearchStudents.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyFilters()
+                searchHandler.removeCallbacks(filterTask)
+                searchHandler.postDelayed(filterTask, 180)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -188,7 +191,10 @@ class SearchFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        searchHandler.removeCallbacks(filterTask)
         pulseListener?.remove()
+        _binding?.rvStudentGrid?.adapter = null
+        _binding?.rvRecentPulse?.adapter = null
         _binding = null
     }
 }
