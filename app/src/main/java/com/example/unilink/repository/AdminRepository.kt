@@ -110,15 +110,14 @@ class AdminRepository {
     }
 
     fun grantCoinsToUser(targetUid: String, coinsAmount: Int, onComplete: (Boolean) -> Unit) {
-        if (targetUid.isEmpty()) return onComplete(false)
-        db.collection("users").document(targetUid)
-            .update(
-                mapOf(
-                    "uniCoins" to FieldValue.increment(coinsAmount.toLong()),
-                    "vouchCount" to FieldValue.increment(10L),
-                    "totalXp" to FieldValue.increment(500L)
-                )
-            )
+        if (targetUid.isEmpty() || coinsAmount !in 1..5000) return onComplete(false)
+        val ref = db.collection("users").document(targetUid)
+        db.runTransaction<Void> { tx ->
+            val current = tx.get(ref).getLong("uniCoins") ?: 0L
+            if (current < 0 || current > 5000L - coinsAmount) throw IllegalStateException("Balance cap exceeded")
+            tx.update(ref, "uniCoins", current + coinsAmount)
+            null
+        }
             .addOnCompleteListener { task ->
                 if (task.isSuccessful) {
                     logAdminAction("GRANT_COINS", targetUid, "Granted $coinsAmount UniCoins to user $targetUid")
@@ -168,11 +167,12 @@ class AdminRepository {
     }
 
     fun grantVipAndBadges(targetUid: String, vipLevel: Int, badgeName: String, onComplete: (Boolean) -> Unit) {
+        if (targetUid.isBlank() || vipLevel !in 1..5) return onComplete(false)
         val updates = hashMapOf<String, Any>(
             "isVip" to true,
             "isPremium" to true,
             "vipLevel" to vipLevel,
-            "badges" to FieldValue.arrayUnion(badgeName, "👑 Royal VIP", "⚡ Verified Student")
+            "badges" to FieldValue.arrayUnion(badgeName, "Royal VIP")
         )
         db.collection("users").document(targetUid).update(updates)
             .addOnCompleteListener { task ->
@@ -194,15 +194,9 @@ class AdminRepository {
     }
 
     fun toggleAdminStatus(targetUid: String, makeAdmin: Boolean, onComplete: (Boolean) -> Unit) {
-        val userType = if (makeAdmin) "Admin" else "Student"
+        if (targetUid.isBlank() || targetUid == auth.currentUser?.uid) return onComplete(false)
         db.collection("users").document(targetUid)
-            .update(
-                mapOf(
-                    "isAdmin" to makeAdmin,
-                    "userType" to userType,
-                    "isVip" to makeAdmin
-                )
-            )
+            .update("isAdmin", makeAdmin)
             .addOnCompleteListener { task ->
                 if (task.isSuccessful) {
                     logAdminAction("TOGGLE_ADMIN", targetUid, "Admin status set to $makeAdmin")
@@ -212,6 +206,7 @@ class AdminRepository {
     }
 
     fun toggleBanUser(targetUid: String, isBanned: Boolean, onComplete: (Boolean) -> Unit) {
+        if (targetUid.isBlank() || targetUid == auth.currentUser?.uid) return onComplete(false)
         db.collection("users").document(targetUid)
             .update("isBanned", isBanned)
             .addOnCompleteListener { task ->
@@ -322,3 +317,4 @@ class AdminRepository {
             }
     }
 }
+

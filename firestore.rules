@@ -94,8 +94,8 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() &&
         (
-          (request.auth.token.email != null &&
-           request.auth.token.email_verified == true &&
+          (request.auth.token.get('email', '') != '' &&
+           request.auth.token.get('email_verified', false) == true &&
            (request.auth.token.email == "laltesh@unilink.app" || request.auth.token.email == "admin@nl-lobby.app")) ||
           (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true)
@@ -158,13 +158,14 @@ service cloud.firestore {
                        hasRequiredFields(['uid', 'name', 'username', 'email', 'userType', 'isOnline', 'uniCoins', 'createdAt']) &&
                        isValidUserData(request.resource.data) &&
                        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false || isAdmin()) &&
+                       (!('isBanned' in request.resource.data) || request.resource.data.isBanned == false || isAdmin()) &&
                        (!('userType' in request.resource.data) || request.resource.data.userType != 'Admin' || isAdmin());
 
       allow update: if (isOwner(userId) || isAdmin()) &&
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(worldFields()) &&
                        isValidUserData(request.resource.data) &&
                        uidNotModified() &&
-                       (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == resource.data.get('isAdmin', false) || isAdmin()) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin','isBanned']) || isAdmin()) &&
                        (!('userType' in request.resource.data) || request.resource.data.userType == resource.data.get('userType', 'Student') || isAdmin());
 
       // Allow authenticated peers to update social links, vouches, location sync & FCM tokens with field-level restriction
@@ -376,7 +377,15 @@ service cloud.firestore {
 
     // Admin Security Audit Logs
     match /admin_audit_logs/{logId} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        request.resource.data.keys().hasAll(['logId','adminUid','adminName','actionType','targetId','details','timestamp']) &&
+        request.resource.data.keys().hasOnly(['logId','adminUid','adminName','actionType','targetId','details','timestamp']) &&
+        request.resource.data.logId == logId && request.resource.data.adminUid == request.auth.uid &&
+        request.resource.data.adminName is string && request.resource.data.actionType is string &&
+        request.resource.data.targetId is string && request.resource.data.details is string &&
+        request.resource.data.details.size() <= 2000 && request.resource.data.timestamp == request.time;
+      allow update, delete: if false;
     }
 
     // Notifications
