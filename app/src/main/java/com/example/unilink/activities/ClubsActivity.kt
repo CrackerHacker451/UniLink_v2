@@ -769,7 +769,7 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
     val bitmap = remember(clubId, uid) {
         try {
             val matrix = QRCodeWriter().encode("UNILINK-CLUB-V1|" + clubId + "|" + uid, BarcodeFormat.QR_CODE, 420, 420)
-            val pixels = IntArray(420 * 420) { index -> if (matrix[index % 420, index / 420]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            val pixels = IntArray(420 * 420) { index -> if ((matrix as com.google.zxing.common.BitMatrix).get(index % 420, index / 420)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
             android.graphics.Bitmap.createBitmap(pixels, 420, 420, android.graphics.Bitmap.Config.ARGB_8888)
         } catch (_: Exception) { null }
     }
