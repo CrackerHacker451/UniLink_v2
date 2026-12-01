@@ -49,6 +49,14 @@
             android:textStyle="bold"
             android:letterSpacing="0.08" />
 
+        <TextView
+            android:id="@+id/teamEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/shared_teams_loading"
+            android:textColor="?attr/textSecondaryColor" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvTeamsHub"
             android:layout_width="match_parent"

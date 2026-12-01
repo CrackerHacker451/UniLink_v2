@@ -249,17 +249,103 @@ service cloud.firestore {
       }
     }
 
-    // Projects / Launchpad Teammate Matching
+    // The Android Team Squads screen and newtonslobby.com use the same records.
     match /projects/{projectId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && (request.resource.data.ownerId == request.auth.uid || isAdmin());
-      allow update: if isAuthenticated();
-      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      function teamAccount() {
+        return isSignedIn() && (request.auth.token.get('email_verified', false) == true || isHumanVerified());
+      }
+
+      function ownerNameMatches(data) {
+        let profile = /databases/$(database)/documents/users/$(request.auth.uid);
+        return data.ownerName == request.auth.token.get('name', null) ||
+          (exists(profile) && (
+            data.ownerName == get(profile).data.get('name', null) ||
+            data.ownerName == get(profile).data.get('displayName', null)
+          ));
+      }
+
+      function validProject(data) {
+        let fields = ['projectId', 'title', 'description', 'ownerId', 'ownerName', 'skillsRequired',
+                      'tags', 'members', 'maxTeamSize', 'status', 'progress', 'chatGroupId', 'source', 'createdAt'];
+        return data.keys().hasAll(fields)
+          && data.keys().hasOnly(fields.concat(['hackathonName', 'lookingFor', 'maxMembers', 'boostUntil',
+                'githubUrl', 'discordUrl', 'announcement', 'hackathonDeadline', 'displayTitle', 'name', 'skills']))
+          && data.projectId == projectId && data.chatGroupId == projectId
+          && data.ownerId == request.auth.uid
+          && isValidString('title', 1, 80) && isValidString('description', 1, 1000)
+          && isValidString('ownerName', 1, 80) && ownerNameMatches(data)
+          && data.skillsRequired is list && data.skillsRequired.size() <= 30
+          && data.tags is list && data.tags.size() <= 30
+          && data.maxTeamSize is int && data.maxTeamSize >= 2 && data.maxTeamSize <= 20
+          && data.members == [request.auth.uid]
+          && data.status == 'Open' && data.progress == 0
+          && data.source in ['unilink_app', 'newtonslobby']
+          && data.createdAt == request.time
+          && data.get('maxMembers', null) == null
+          && data.get('boostUntil', null) == null
+          && data.get('displayTitle', null) == null
+          && data.get('name', null) == null
+          && data.get('githubUrl', null) == null
+          && data.get('discordUrl', null) == null
+          && data.get('announcement', null) == null
+          && data.get('hackathonDeadline', null) == null
+          && (data.get('hackathonName', null) == null || isValidString('hackathonName', 0, 140))
+          && (data.get('lookingFor', null) == null || isValidString('lookingFor', 0, 200));
+      }
+
+      function joiningAsSelf() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return !(before.get('status', 'Open') in ['Completed', 'completed'])
+          && after.diff(before).affectedKeys().hasOnly(['members'])
+          && before.members is list
+          && !(request.auth.uid in before.members)
+          && after.members == before.members.concat([request.auth.uid])
+          && after.members.size() <= before.get('maxTeamSize', 4);
+      }
+
+      function leavingAsSelf() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return request.auth.uid != before.ownerId
+          && after.diff(before).affectedKeys().hasOnly(['members'])
+          && before.members is list
+          && request.auth.uid in before.members
+          && after.members == before.members.removeAll([request.auth.uid]);
+      }
+
+      function completesOwnProject() {
+        let after = request.resource.data;
+        return resource.data.ownerId == request.auth.uid
+          && after.diff(resource.data).affectedKeys().hasOnly(['status', 'progress'])
+          && after.status == 'Completed' && after.progress == 100;
+      }
+
+      function paidProjectBoost() {
+        let profile = /databases/$(database)/documents/users/$(request.auth.uid);
+        let boost = request.resource.data.boostUntil;
+        return resource.data.ownerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['boostUntil'])
+          && boost is timestamp && boost > request.time
+          && boost <= request.time + duration.value(25, 'h')
+          && getAfter(profile).data.uniCoins >= 0
+          && getAfter(profile).data.uniCoins == get(profile).data.uniCoins - 50;
+      }
+
+      allow read: if teamAccount();
+      allow create: if teamAccount() && validProject(request.resource.data);
+      allow update: if teamAccount() && (joiningAsSelf() || leavingAsSelf() || completesOwnProject() || paidProjectBoost());
+      allow delete: if teamAccount() && (resource.data.ownerId == request.auth.uid || isAdmin());
 
       match /messages/{messageId} {
         allow read, create: if isAuthenticated();
         allow update, delete: if isAuthenticated() && (resource.data.senderId == request.auth.uid || isAdmin());
       }
+    }
+
+    match /campusEvents/{eventId} {
+      allow get: if resource.data.published == true;
+      allow list: if resource.data.published == true && request.query.limit <= 150;
     }
 
     // Web Compatibility Teams (Newton's Lobby)

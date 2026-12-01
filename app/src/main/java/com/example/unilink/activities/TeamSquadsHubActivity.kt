@@ -1,13 +1,18 @@
 package com.example.unilink.activities
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.view.Menu
+import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.example.unilink.R
 import com.example.unilink.adapters.ProjectAdapter
 import com.example.unilink.databinding.ActivityTeamSquadsHubBinding
-import com.example.unilink.models.Project
+import com.google.firebase.firestore.ListenerRegistration
 import com.example.unilink.repository.ProjectRepository
 import com.example.unilink.utils.ThemeUtils
 
@@ -16,6 +21,7 @@ class TeamSquadsHubActivity : AppCompatActivity() {
     private lateinit var binding: ActivityTeamSquadsHubBinding
     private val projectRepository = ProjectRepository()
     private lateinit var projectAdapter: ProjectAdapter
+    private var teamListener: ListenerRegistration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -38,14 +44,17 @@ class TeamSquadsHubActivity : AppCompatActivity() {
         }
 
         setupRecyclerView()
-        fetchTeams()
     }
 
     private fun setupRecyclerView() {
         projectAdapter = ProjectAdapter { project, action ->
             if (action == "join") {
                 Toast.makeText(this, "Joining ${project.displayTitle}... 🚀", Toast.LENGTH_SHORT).show()
-                projectRepository.joinProject(project.projectId) {
+                projectRepository.joinProject(project.projectId) { joined ->
+                    if (!joined) {
+                        Toast.makeText(this, R.string.shared_teams_join_failed, Toast.LENGTH_LONG).show()
+                        return@joinProject
+                    }
                     val intent = Intent(this, ProjectDetailsActivity::class.java).apply {
                         putExtra("projectId", project.projectId)
                     }
@@ -66,45 +75,41 @@ class TeamSquadsHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun fetchTeams() {
-        projectRepository.getAllProjects { projects ->
-            val openTeams = projects.filter { p -> p.status != "Completed" }
-            projectAdapter.submitList(if (openTeams.isNotEmpty()) openTeams else getPresetTeams())
-        }
+    override fun onStart() {
+        super.onStart()
+        binding.teamEmptyState.setText(R.string.shared_teams_loading)
+        binding.teamEmptyState.visibility = View.VISIBLE
+        projectAdapter.submitList(emptyList())
+        teamListener = projectRepository.getAllProjects(
+            onError = {
+                projectAdapter.submitList(emptyList())
+                binding.teamEmptyState.text = getString(R.string.shared_teams_unavailable)
+                binding.teamEmptyState.visibility = View.VISIBLE
+            },
+            onResult = { projects ->
+                val openTeams = projects.filterNot { it.status.equals("Completed", ignoreCase = true) }
+                projectAdapter.submitList(openTeams)
+                binding.teamEmptyState.text = getString(R.string.shared_teams_empty)
+                binding.teamEmptyState.visibility = if (openTeams.isEmpty()) View.VISIBLE else View.GONE
+            }
+        )
     }
 
-    private fun getPresetTeams(): List<Project> {
-        return listOf(
-            Project(
-                projectId = "t1",
-                title = "🚀 ETHGlobal Mumbai DeFi & Arkiv Vault Team",
-                description = "Building a high-performance Web3 vault app! Looking for 1 Frontend & 1 Smart Contract dev.",
-                ownerName = "Amit S. (CSE)",
-                skillsRequired = listOf("Frontend", "Blockchain", "Solidity"),
-                tags = listOf("hackathon", "web3"),
-                maxTeamSize = 4,
-                source = "unilink_app"
-            ),
-            Project(
-                projectId = "t2",
-                title = "🤖 UniAI Autonomous Study Copilot Squad",
-                description = "Building zero-knowledge 0G Private Computer AI agents for student exam prep and note summarization!",
-                ownerName = "Sneha R. (AI/ML)",
-                skillsRequired = listOf("AI/ML", "Python", "React"),
-                tags = listOf("ai", "dev"),
-                maxTeamSize = 4,
-                source = "unilink_app"
-            ),
-            Project(
-                projectId = "t3",
-                title = "🎨 UI/UX Design & SpeedLink Call Squad",
-                description = "Redesigning 120Hz dark glass campus mobile screens & WebRTC 1080p video matching UI!",
-                ownerName = "Aarav K. (Design)",
-                skillsRequired = listOf("UI/UX", "Figma", "Android"),
-                tags = listOf("design", "mobile"),
-                maxTeamSize = 3,
-                source = "unilink_app"
-            )
-        )
+    override fun onStop() {
+        teamListener?.remove()
+        teamListener = null
+        super.onStop()
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(R.string.shared_teams_open_website).setOnMenuItemClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://newtonslobby.com/#teams")))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+        return true
     }
 }

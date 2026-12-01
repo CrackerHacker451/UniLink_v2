@@ -101,4 +101,15 @@
     <string name="description_required">Description required</string>
     <string name="team_created_success">Team created successfully!</string>
     <string name="team_created_failed">Failed to create team</string>
+    <string name="shared_account_description">Use the same account on Android and the website.</string>
+    <string name="shared_account_email_or_username">Email or Newton username</string>
+    <string name="shared_account_sign_in">Sign in</string>
+    <string name="shared_account_login_failed">Could not sign in. Check your account and password.</string>
+    <string name="shared_account_create">Create account on web</string>
+    <string name="shared_teams_open_website">Open Team Squads on the website</string>
+    <string name="shared_teams_browser_unavailable">A browser is needed to open the website.</string>
+    <string name="shared_teams_loading">Loading shared teams…</string>
+    <string name="shared_teams_empty">No teams have been created yet.</string>
+    <string name="shared_teams_unavailable">Teams are unavailable. Check your connection or account verification.</string>
+    <string name="shared_teams_join_failed">Could not join. Check your account or choose a team with an open spot.</string>
 </resources>

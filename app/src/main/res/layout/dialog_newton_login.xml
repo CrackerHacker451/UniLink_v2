@@ -19,7 +19,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Enter your website credentials"
+        android:text="@string/shared_account_description"
         android:textColor="?attr/textSecondaryColor"
         android:textSize="13sp" />
 
@@ -28,7 +28,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
-        android:hint="Username"
+        android:hint="@string/shared_account_email_or_username"
         app:boxStrokeColor="?attr/accentColor"
         app:hintTextColor="?attr/accentColor">
 
@@ -36,7 +36,8 @@
             android:id="@+id/etUsername"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="text"
+            android:inputType="textEmailAddress"
+            android:autofillHints="username"
             android:textColor="?attr/textPrimaryColor" />
     </com.google.android.material.textfield.TextInputLayout>
 
@@ -55,6 +56,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="textPassword"
+            android:autofillHints="password"
             android:textColor="?attr/textPrimaryColor" />
     </com.google.android.material.textfield.TextInputLayout>
 
