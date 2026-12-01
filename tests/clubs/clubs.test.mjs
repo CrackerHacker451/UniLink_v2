@@ -43,40 +43,41 @@ test('applications must be pending and belong to the creator; only platform admi
   await assertFails(change('owner', clubPath, { name: 'Impersonated name' }));
   await assertFails(change('owner', clubPath, { status: 'archived', name: 'Impersonated name' }));
 });
-test('join policy and role escalation protections', async () => {
+test('open access does not allow self-created staff records or role escalation', async () => {
   await seed();
   await assertFails(setDoc(doc(db('new'), memberPath('new')), member('new','active')));
-  await assertFails(setDoc(doc(db('new'), memberPath('new')), member('new','pending','admin')));
-  await assertSucceeds(setDoc(doc(db('new'), memberPath('new')), member('new')));
-  await assertFails(change('new', memberPath('new'), { status: 'active' }));
+  await assertFails(setDoc(doc(db('new'), memberPath('new')), member('new','active','admin')));
   await assertFails(change('student', memberPath('student'), { role: 'admin' }));
   await assertFails(change('manager', memberPath('student'), { role: 'admin' }));
-  await assertSucceeds(change('manager', memberPath('new'), { status: 'active' }));
-  await assertSucceeds(change('owner', memberPath('student'), { role: 'moderator' }));
-  await assertFails(change('manager', memberPath('student'), { status: 'removed', role: 'member' }));
-  await assertFails(change('banned', memberPath('banned'), { status: 'pending' }));
+  await assertFails(setDoc(doc(db('manager'), memberPath('new')), {...member('new','active','admin'), ...stamp('manager')}));
+  await assertSucceeds(setDoc(doc(db('owner'), memberPath('new')), {...member('new','active','moderator'), ...stamp('owner')}));
+  await assertFails(change('manager', memberPath('new'), { status:'banned', role:'member' }));
   await assertSucceeds(change('owner', memberPath('banned'), { status: 'active' }));
 });
-test('open clubs allow self join; only own membership collection-group reads', async () => {
-  await seed('active','open');
-  const d = db('new');
-  await assertSucceeds(setDoc(doc(d, memberPath('new')), member('new','active')));
-  await assertSucceeds(getDocs(query(collectionGroup(d,'clubMembers'), where('uid','==','new'))));
-  await assertFails(getDocs(collectionGroup(d,'clubMembers')));
+test('access records are private and managers may block non-staff users', async () => {
+  await seed();
+  await assertSucceeds(getDoc(doc(db('student'), memberPath('student'))));
   await assertFails(getDocs(collection(db('student'), clubPath + '/clubMembers')));
   await assertSucceeds(getDocs(collection(db('owner'), clubPath + '/clubMembers')));
+  await assertSucceeds(setDoc(doc(db('manager'), memberPath('new')), {...member('new','banned'), ...stamp('manager')}));
+  await assertFails(getDoc(doc(db('new'), clubPath + '/posts/n1')));
+  await assertFails(change('new', memberPath('new'), {status:'active'}));
+  await assertSucceeds(change('owner', memberPath('new'), {status:'active'}));
+  await assertSucceeds(getDoc(doc(db('new'), clubPath + '/posts/n1')));
 });
-test('announcements, discussion and event registration are members-only', async () => {
+test('announcements, discussion and event registration are open to signed-in users', async () => {
   await seed();
   const path = clubPath + '/posts/n1';
   await assertSucceeds(getDoc(doc(db('student'), path)));
-  for (const uid of ['stranger','pending','banned']) await assertFails(getDoc(doc(db(uid), path)));
+  for (const uid of ['stranger','pending']) await assertSucceeds(getDoc(doc(db(uid), path)));
+  await assertFails(getDoc(doc(db('banned'), path)));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), path)));
   await assertFails(setDoc(doc(db('student'), clubPath + '/posts/x'), notice('student')));
   await assertSucceeds(setDoc(doc(db('mod'), clubPath + '/posts/x'), notice('mod')));
   await assertFails(change('mod', path, { body: 'tampered' }));
   const discussion = clubPath + '/discussion/m1';
   const msg = uid => ({ authorUid: uid, displayName: uid, body: 'Hello!', hidden: false, createdAt: serverTimestamp(), ...stamp(uid) });
-  await assertFails(setDoc(doc(db('pending'), discussion), msg('pending')));
+  await assertFails(setDoc(doc(db('banned'), discussion), msg('banned')));
   await assertSucceeds(setDoc(doc(db('student'), discussion), msg('student')));
   await assertFails(change('student', discussion, { hidden: true, body: '' }));
   await assertSucceeds(change('mod', discussion, { hidden: true, body: '' }));
@@ -84,7 +85,8 @@ test('announcements, discussion and event registration are members-only', async 
   await assertSucceeds(setDoc(doc(db('owner'), event), { ...notice('owner'), kind: 'event', venue: 'Lab', startsAt: Timestamp.fromMillis(Date.now()+3600000) }));
   const rsvp = uid => ({ uid, displayName: uid, createdAt: serverTimestamp() });
   await assertSucceeds(setDoc(doc(db('student'), event + '/rsvps/student'), rsvp('student')));
-  await assertFails(setDoc(doc(db('pending'), event + '/rsvps/pending'), rsvp('pending')));
+  await assertSucceeds(setDoc(doc(db('pending'), event + '/rsvps/pending'), rsvp('pending')));
+  await assertFails(setDoc(doc(db('banned'), event + '/rsvps/banned'), rsvp('banned')));
   await assertFails(setDoc(doc(db('student'), event + '/rsvps/pending'), rsvp('pending')));
   await assertFails(getDocs(collection(db('student'),event + '/rsvps')));
   await assertSucceeds(getDocs(collection(db('mod'),event + '/rsvps')));
@@ -118,22 +120,19 @@ test('club roles are scoped to their own club and cannot moderate another club',
   });
   await assertFails(change('manager', other, { description: 'Unauthorized club changes' }));
   await assertFails(change('manager', other + '/clubMembers/other-member', { status: 'banned' }));
-  await assertFails(getDoc(doc(db('mod'), other + '/posts/n1')));
+  await assertSucceeds(getDoc(doc(db('mod'), other + '/posts/n1')));
   await assertFails(setDoc(doc(db('mod'), other + '/posts/x'), notice('mod')));
   await assertSucceeds(setDoc(doc(db('other-owner'), other + '/posts/x'), notice('other-owner')));
 });
-test('leaving removes elevated roles and rejoining follows approval policy', async () => {
+test('relinquishing staff role retains ordinary open access', async () => {
   await seed();
   await assertFails(change('mod', memberPath('mod'), { status: 'left' }));
-  await assertSucceeds(change('mod', memberPath('mod'), { status: 'left', role: 'member' }));
-  await assertFails(getDoc(doc(db('mod'), clubPath + '/posts/n1')));
-  await assertFails(change('mod', memberPath('mod'), { status: 'active' }));
-  await assertSucceeds(change('mod', memberPath('mod'), { status: 'pending' }));
-  await assertSucceeds(change('manager', memberPath('mod'), { status: 'active' }));
+  await assertSucceeds(change('mod', memberPath('mod'), { status:'left', role:'member' }));
+  await assertSucceeds(getDoc(doc(db('mod'), clubPath + '/posts/n1')));
+  await assertFails(change('mod', memberPath('mod'), { status:'active', role:'moderator' }));
   await assertFails(setDoc(doc(db('mod'), clubPath + '/posts/x'), notice('mod')));
 });
-
-test('resource links are staff-published, members-only and HTTPS', async () => {
+test('resource links are staff-published, open to signed-in users and HTTPS', async () => {
   await seed();
   const path = clubPath + '/resources/r1';
   const resource = uid => ({ title:'Workshop slides',description:'Reference notes',url:'https://example.org/slides',authorUid:uid,status:'published',createdAt:serverTimestamp(),...stamp(uid) });
@@ -141,7 +140,8 @@ test('resource links are staff-published, members-only and HTTPS', async () => {
   await assertFails(setDoc(doc(db('mod'),path),{...resource('mod'),url:'javascript:alert(1)'}));
   await assertSucceeds(setDoc(doc(db('mod'),path),resource('mod')));
   await assertSucceeds(getDoc(doc(db('student'),path)));
-  await assertFails(getDoc(doc(db('pending'),path)));
+  await assertSucceeds(getDoc(doc(db('pending'),path)));
+  await assertFails(getDoc(doc(db('banned'),path)));
   await assertFails(change('student',path,{status:'archived'}));
   await assertSucceeds(change('manager',path,{status:'archived'}));
 });

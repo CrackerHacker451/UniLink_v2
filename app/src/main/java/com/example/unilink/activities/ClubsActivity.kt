@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
@@ -25,12 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.unilink.utils.ThemeUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.activity.compose.rememberLauncherForActivityResult
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -78,11 +71,11 @@ class ClubsActivity : ComponentActivity() {
 private data class ClubRows(val docs: List<DocumentSnapshot> = emptyList(), val loading: Boolean = true, val error: String? = null, val cached: Boolean = false, val retry: () -> Unit = {})
 private data class ClubDoc(val doc: DocumentSnapshot? = null, val loading: Boolean = true, val error: String? = null, val cached: Boolean = false, val retry: () -> Unit = {})
 private fun clubError(error: Throwable?): String = when ((error as? FirebaseFirestoreException)?.code) {
-    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Access denied. Check your membership or ask the app administrator to deploy the current Clubs rules."
+    FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Access denied. Check your access or ask the app administrator to deploy the current Clubs rules."
     FirebaseFirestoreException.Code.FAILED_PRECONDITION -> "This section is not ready. The app administrator should check the Firestore indexes."
     FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "Connection unavailable. Check your internet and retry."
     FirebaseFirestoreException.Code.UNAUTHENTICATED -> "Your session expired. Sign in again."
-    else -> "Could not complete this action. Please try again."
+    else -> if (error is IllegalStateException) error.message ?: "Could not complete this action." else "Could not complete this action. Please try again."
 }
 private fun DocumentSnapshot?.str(key: String): String = this?.getString(key).orEmpty()
 private fun DocumentSnapshot?.label(key: String): String = str(key).replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -123,11 +116,6 @@ private class ClubWrites(private val uid: String) {
         ref.set(values + stamp() + mapOf("ownerUid" to uid, "status" to "pending",
             "reviewNote" to "", "createdAt" to FieldValue.serverTimestamp()))
     fun update(ref: DocumentReference, values: Map<String, Any>): Task<Void> = ref.update(values + stamp())
-    fun join(ref: DocumentReference, exists: Boolean, name: String, open: Boolean): Task<Void> {
-        val values = mapOf("displayName" to name, "role" to "member", "status" to if (open) "active" else "pending")
-        return if (exists) update(ref, values) else ref.set(values + stamp() +
-            mapOf("uid" to uid, "createdAt" to FieldValue.serverTimestamp()))
-    }
     fun post(ref: DocumentReference, values: Map<String, Any?>): Task<Void> =
         ref.set(values + stamp() + mapOf("authorUid" to uid, "status" to "published", "createdAt" to FieldValue.serverTimestamp()))
 }
@@ -164,6 +152,7 @@ private class ClubWrites(private val uid: String) {
     val writes = remember(uid) { ClubWrites(uid) }
     val clubs = remember { db.collection("clubs") }
     var tab by rememberSaveable(uid) { mutableStateOf(if (adminMode) "Review" else "Discover") }
+    LaunchedEffect(tab) { if (tab == "Joined") tab = "Discover" }
     var selected by rememberSaveable(uid) { mutableStateOf<String?>(null) }
     var search by rememberSaveable(uid) { mutableStateOf("") }
     var create by remember { mutableStateOf(false) }
@@ -194,16 +183,13 @@ private class ClubWrites(private val uid: String) {
     val query = remember(tab, uid, platform, selected) {
         if (selected != null) null else when (tab) {
             "Hosted" -> clubs.whereEqualTo("ownerUid", uid).limit(100)
-            "Joined", "Reports" -> null
+            "Reports" -> null
             "Review" -> if (platform) clubs.whereEqualTo("status", "pending").limit(100) else null
             "All clubs" -> if (platform) clubs.limit(100) else null
             else -> clubs.whereEqualTo("status", "active").limit(100)
         }
     }
     val rows = observeRows(query)
-    val joinedRows = observeRows(remember(uid, tab, selected) {
-        if (tab == "Joined" && selected == null) db.collectionGroup("clubMembers").whereEqualTo("uid", uid).limit(100) else null
-    })
     val reports = observeRows(remember(platform, tab, selected) {
         if (platform && tab == "Reports" && selected == null) db.collection("clubReports").whereEqualTo("status", "open").limit(100) else null
     })
@@ -233,7 +219,7 @@ private class ClubWrites(private val uid: String) {
         },
         bottomBar = {
             if (selected == null) NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                listOf("Discover", "Joined", "Hosted").forEach { name ->
+                listOf("Discover", "Hosted").forEach { name ->
                     NavigationBarItem(selected = tab == name, onClick = { tab = name; search = "" },
                         icon = { Icon(sectionIcon(name), null) },
                         label = { Text(if (name == "Hosted") "My clubs" else name) },
@@ -265,24 +251,7 @@ private class ClubWrites(private val uid: String) {
             if (selectedId != null) {
                 ClubWorkspace(clubs.document(selectedId), uid, displayName, platform, writes, db, busy, submit)
             } else {
-                if (tab == "Joined") {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item { Text("Your memberships", style = MaterialTheme.typography.headlineSmall); LoadStatus(joinedRows, "You have not joined a club yet.") }
-                        items(joinedRows.docs, key = { it.reference.path }) { membership ->
-                            val parent = membership.reference.parent.parent
-                            val club = observeDoc(parent)
-                            if (club.doc?.exists() == true && parent != null) {
-                                ClubDirectoryCard(club.doc, membership.label("status") + " · " + membership.label("role")) { selected = parent.id }
-                            } else Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(if (club.loading) "Loading membership…" else "Club unavailable")
-                                    Text(membership.label("status") + " · " + membership.label("role"))
-                                    if (club.error != null) TextButton(onClick = club.retry) { Text("Retry") }
-                                }
-                            }
-                        }
-                    }
-                } else if (tab == "Reports" && platform) {
+                if (tab == "Reports" && platform) {
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { LoadStatus(reports, "No open reports.") }
                         items(reports.docs, key = { it.id }) { report ->
@@ -324,7 +293,7 @@ private class ClubWrites(private val uid: String) {
                         }
                         if (filtered.isEmpty() && rows.docs.isNotEmpty()) item { ClubState("No matching clubs", "Try another search.", Icons.Default.Search, { search = "" }) }
                         items(filtered, key = { it.id }) { club ->
-                            ClubDirectoryCard(club, club.label("status") + " · " + club.label("joinPolicy")) { selected = club.id }
+                            ClubDirectoryCard(club, if (club.str("status") == "active") "Open to students" else club.label("status")) { selected = club.id }
                         }
                         if (rows.docs.size == 100) item { Text("Showing up to 100 clubs. Narrower server-side search is planned.") }
                     }
@@ -390,7 +359,7 @@ private fun sectionDescription(name: String): String = when (name) {
     "Events" -> "Sessions & attendance"
     "Resources" -> "Notes & materials"
     "Discussion" -> "Member conversations"
-    "Members" -> "Requests & roles"
+    "Members" -> "Staff & blocked accounts"
     "Finance" -> "Income & expenses"
     "Insights" -> "Club activity"
     else -> "Open workspace"
@@ -407,7 +376,7 @@ private fun sectionDescription(name: String): String = when (name) {
                 }
                 Spacer(Modifier.weight(1f)); Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
-            Text(name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+            Text(if (name == "Members") "Access control" else name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 2)
             Text(sectionDescription(name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -494,8 +463,9 @@ private fun sectionDescription(name: String): String = when (name) {
     val role = if (member.str("status") == "active") member.str("role") else ""
     val manager = platform || owner || role == "admin"
     val staff = manager || role == "moderator"
-    val joined = owner || role.isNotBlank()
-    val content = platform || (active && joined)
+    val blocked = member.str("status") in listOf("banned", "removed") && !owner
+    val canParticipate = active && (owner || (!membership.loading && membership.error == null && !blocked))
+    val content = platform || canParticipate
     var panel by rememberSaveable(ref.path) { mutableStateOf("Overview") }
     var memberFilter by remember(ref) { mutableStateOf("All") }
     var memberSearch by remember(ref) { mutableStateOf("") }
@@ -517,7 +487,7 @@ private fun sectionDescription(name: String): String = when (name) {
         if (manager && panel == "Insights") ref.collection("clubMembers").limit(200) else null
     })
     var financeForm by remember(ref) { mutableStateOf(false) }
-    var membershipCard by remember(ref) { mutableStateOf(false) }
+    var accessForm by remember(ref) { mutableStateOf(false) }
     var resourceForm by remember(ref) { mutableStateOf(false) }
     var editingResource by remember(ref) { mutableStateOf<DocumentSnapshot?>(null) }
     var upcomingOnly by remember(ref) { mutableStateOf(true) }
@@ -551,7 +521,7 @@ private fun sectionDescription(name: String): String = when (name) {
                     ClubHero(club.str("name"), club.str("category") + " · " + club.str("campus"))
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatusPill(club.label("status"), active)
-                        StatusPill(if (owner) "President" else if (platform) "Platform admin" else if (joined) member.label("role") else member.label("status").ifBlank { "Visitor" })
+                        StatusPill(if (owner) "President" else if (platform) "Platform admin" else if (blocked) "Blocked" else if (staff) member.label("role") else "Student")
                     }
                     if (current.cached) Text("Cached club details — reconnect to verify changes.", style = MaterialTheme.typography.bodySmall)
                 } else Text(club.str("name"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -562,13 +532,7 @@ private fun sectionDescription(name: String): String = when (name) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("About this club", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                             Text(club.str("description"))
-                            Text("Membership: " + club.label("joinPolicy"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    if (active && joined) {
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { membershipCard = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp)) {
-                            Icon(Icons.Default.QrCode, null); Spacer(Modifier.width(8.dp)); Text("My membership card")
+                            Text("Open to signed-in students", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     listOf("Community" to listOf("Announcements", "Events", "Resources", "Discussion"), "Management" to listOf("Members", "Finance", "Insights")).forEach { (heading, sections) ->
@@ -586,27 +550,13 @@ private fun sectionDescription(name: String): String = when (name) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    if (club.str("status") == "pending") ClubState("Awaiting approval", "Your club must be approved by a platform admin before members can join or staff can publish.", Icons.Default.Schedule, null)
+                    if (club.str("status") == "pending") ClubState("Awaiting approval", "Your club must be approved by a platform admin before students can access it or staff can publish.", Icons.Default.Schedule, null)
                     if (club.str("status") == "rejected") ClubState("Application rejected", "Edit your application and resubmit it for review.", Icons.Default.Info, null)
                     if (club.str("status") in listOf("suspended", "archived")) ClubState("Club is inactive", "Only a platform administrator can restore this club.", Icons.Default.Lock, null)
-                    if (member.str("status") == "pending") ClubState("Membership pending", "A club administrator must approve your request.", Icons.Default.Schedule, null)
-                    if (active && joined) Spacer(Modifier.height(4.dp))
                     if ((owner || platform) && club.str("reviewNote").isNotBlank()) Text("Review note: " + club.str("reviewNote"))
-                    if (active && !owner && !membership.loading && membership.error == null) {
-                        when (member.str("status")) {
-                            "", "left" -> Button(enabled = !busy, onClick = {
-                                submit(writes.join(memberRef, member?.exists() == true, displayName, club.str("joinPolicy") == "open"), "Membership updated.")
-                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text(if (club.str("joinPolicy") == "open") "Join club" else "Request membership") }
-                            "pending", "active" -> OutlinedButton(enabled = !busy, onClick = {
-                                ask("Leave club or withdraw your request? Your role will be lost.") {
-                                    submit(writes.update(memberRef, mapOf("status" to "left", "role" to "member")), "Membership withdrawn.")
-                                }
-                            }) { Text(if (joined) "Leave club" else "Withdraw request") }
-                            else -> Text("Membership: " + member.label("status") + ". Contact club staff to request reinstatement.")
-                        }
-                    }
-                    if (membership.error != null) ClubState("Membership unavailable", membership.error, Icons.Default.ErrorOutline, membership.retry)
-                    else if (membership.loading) Text("Checking membership…", style = MaterialTheme.typography.bodySmall)
+                    if (blocked) ClubState("Access restricted", "A club administrator has restricted your access.", Icons.Default.Lock, null)
+                    if (membership.error != null && !owner) ClubState("Access check unavailable", membership.error, Icons.Default.ErrorOutline, membership.retry)
+                    else if (membership.loading && !owner) Text("Checking access…", style = MaterialTheme.typography.bodySmall)
                     if (active && !owner) TextButton(onClick = { report = true }, enabled = !busy) { Text("Report club") }
                     if ((owner && club.str("status") in listOf("pending","rejected","active")) || (active && role == "admin")) {
                         OutlinedButton(onClick = { edit = true }, enabled = !busy) { Text(if (club.str("status") == "rejected") "Edit and resubmit" else "Edit club settings") }
@@ -634,15 +584,16 @@ private fun sectionDescription(name: String): String = when (name) {
             }
             if (panel == "Members" && manager) {
                 item {
-                    SectionHeading("Members", "Manage membership requests and club roles", Icons.Default.People)
-                    Text("Loaded records: " + members.docs.size + " · Owner is managed separately")
-                    OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("Find member by name or ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    SectionHeading("Access control", "Assign staff and manage blocked accounts", Icons.Default.People)
+                    if (active) Button(enabled = !busy, onClick = { accessForm = true }) { Text("Add access record") }
+                    Text("Loaded access records: " + members.docs.size + " · No student membership required")
+                    OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("Find account by name or ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("All", "Pending", "Active", "Banned", "Removed", "Rejected", "Left")) { state ->
                             FilterChip(selected = memberFilter == state, onClick = { memberFilter = state }, label = { Text(state) })
                         }
                     }
-                    LoadStatus(members, "No member applications yet.")
+                    LoadStatus(members, "No access records yet.")
                 }
                 items(members.docs.filter { it.str("displayName").contains(memberSearch, true) || it.id.contains(memberSearch, true) }.sortedBy { if (it.str("status") == "pending") 0 else 1 }, key = { it.id }) { m ->
                     Card(Modifier.fillMaxWidth()) {
@@ -658,12 +609,7 @@ private fun sectionDescription(name: String): String = when (name) {
                                 StatusPill(m.label("status"), m.str("status") == "active")
                             }
                             if (active && m.id != uid && (platform || owner || (m.str("role") == "member" && m.str("status") != "banned"))) {
-                                if (m.str("status") == "pending") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(enabled = !busy, onClick = { ask("Approve this member?") { submit(writes.update(m.reference, mapOf("status" to "active", "role" to "member")), "Member approved.") } }) { Text("Approve") }
-                                        OutlinedButton(enabled = !busy, onClick = { ask("Reject this request?") { submit(writes.update(m.reference, mapOf("status" to "rejected", "role" to "member")), "Request rejected.") } }) { Text("Reject") }
-                                    }
-                                } else OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Icon(Icons.Default.ManageAccounts, null); Spacer(Modifier.width(6.dp)); Text("Manage member") }
+                                OutlinedButton(enabled = !busy, onClick = { memberAction = m }) { Icon(Icons.Default.ManageAccounts, null); Spacer(Modifier.width(6.dp)); Text("Manage access") }
                             }
                         }
                     }
@@ -672,19 +618,19 @@ private fun sectionDescription(name: String): String = when (name) {
             if (panel == "Insights" && manager) {
                 item {
                     SectionHeading("Club insights", "Statistics from loaded records", Icons.Default.BarChart)
-                    LoadStatus(insightMembers, "No membership records.")
+                    LoadStatus(insightMembers, "No access records.")
                     if (posts.error != null) LoadStatus(posts, "")
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile("Active members (excl. owner)", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") == "active" }.toString(), Modifier.weight(1f))
-                            MetricTile("Pending requests", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") == "pending" }.toString(), Modifier.weight(1f))
+                            MetricTile("Active staff (excl. owner)", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") == "active" && it.str("role") in listOf("admin","moderator") }.toString(), Modifier.weight(1f))
+                            MetricTile("Restricted accounts", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") in listOf("banned","removed") }.toString(), Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MetricTile("Announcements", if (posts.loading || posts.error != null || !content) "—" else posts.docs.count { it.str("kind") == "announcement" && it.str("status") == "published" }.toString(), Modifier.weight(1f))
                             MetricTile("Upcoming events", if (posts.loading || posts.error != null || !content) "—" else posts.docs.count { it.str("kind") == "event" && it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true }.toString(), Modifier.weight(1f))
                         }
                     }
-                    Text("Limits: 200 membership records and 100 posts. Inactive club content may be unavailable.")
+                    Text("Limits: 200 access records and 100 posts. Inactive club content may be unavailable.")
                 }
             }
             if (panel == "Finance" && manager) {
@@ -755,8 +701,8 @@ private fun sectionDescription(name: String): String = when (name) {
             }
             if (panel == "Discussion" && content) {
                 item {
-                    SectionHeading("Discussion", "Private to active club members", Icons.Default.Forum)
-                    if (active && joined) {
+                    SectionHeading("Discussion", "Open to signed-in students", Icons.Default.Forum)
+                    if (canParticipate) {
                         OutlinedTextField(discussionText, { discussionText = it.take(2000) }, label = { Text("Write a message") }, modifier = Modifier.fillMaxWidth())
                         Button(enabled = !busy && discussionText.isNotBlank(), onClick = {
                             val body = discussionText.trim()
@@ -833,7 +779,7 @@ private fun sectionDescription(name: String): String = when (name) {
                                     Text(post.str("venue"))
                                 }
                             }
-                            if (kind == "event") EventRsvp(post, uid, displayName, active && joined, staff, active, busy, submit)
+                            if (kind == "event") EventRsvp(post, uid, displayName, canParticipate, staff, active, busy, submit)
                             if (active && staff && post.str("status") == "published" && (manager || post.str("authorUid") == uid)) {
                                 OutlinedButton(enabled = !busy, onClick = { editingPost = post; postKind = kind }) { Text("Edit") }
                                 TextButton(enabled = !busy, onClick = {
@@ -846,7 +792,19 @@ private fun sectionDescription(name: String): String = when (name) {
             }
         }
     }
-    if (membershipCard && active && joined) MembershipCard(ref.id, club.str("name"), uid, displayName, if (owner) "Owner" else role) { membershipCard = false }
+    if (accessForm && active && manager) AccessRecordForm(busy, owner || platform, uid, club.str("ownerUid"), { accessForm = false }) { account, accessRole ->
+        val target = ref.collection("clubMembers").document(account)
+        val values = writes.stamp() + mapOf("uid" to account, "displayName" to account, "role" to if (accessRole == "banned") "member" else accessRole,
+            "status" to if (accessRole == "banned") "banned" else "active", "createdAt" to FieldValue.serverTimestamp())
+        // Transaction avoids accidentally replacing an existing staff or ban record.
+        val task = db.runTransaction<Void> { tx ->
+            if (tx.get(target).exists()) throw IllegalStateException("Access record already exists")
+            tx.set(target, values)
+            null
+        }
+        task.addOnSuccessListener { accessForm = false }
+        submit(task, "Access record added.")
+    }
     if (financeForm && active && manager) FinanceForm(busy, { financeForm = false }) { values ->
         val task = ref.collection("ledger").document().set(values + writes.stamp() + mapOf(
             "authorUid" to uid, "createdAt" to FieldValue.serverTimestamp(), "voided" to false))
@@ -891,23 +849,20 @@ private fun sectionDescription(name: String): String = when (name) {
     memberAction?.let { m ->
         val state = m.str("status")
         val options = mutableListOf<Triple<String, String, String>>()
-        if (state == "pending") options.addAll(listOf(Triple("Approve", "active","member"), Triple("Reject","rejected","member")))
-        if (state == "active") {
-            options.add(Triple("Remove","removed","member"))
-            options.add(Triple("Ban","banned","member"))
-            if (owner || platform) listOf("member","moderator","admin").filter { it != m.str("role") }.forEach {
-                options.add(Triple("Set role: " + it, "active", it))
+        if (state !in listOf("banned", "removed")) {
+            options.add(Triple("Block access", "banned", "member"))
+            if (owner || platform) listOf("member","moderator","admin").filter { it != m.str("role") || state != "active" }.forEach {
+                options.add(Triple(if (it == "member") "Remove staff role" else "Assign " + it, "active", it))
             }
-        }
-        if (state in listOf("rejected","removed","banned")) options.add(Triple("Reinstate","active","member"))
+        } else if (owner || platform || state == "removed") options.add(Triple("Restore access", "active", "member"))
         AlertDialog(onDismissRequest = { memberAction = null }, title = { Text("Manage " + m.str("displayName")) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (options.isEmpty()) Text("No actions for this membership status.")
+                if (options.isEmpty()) Text("No available access actions.")
                 options.forEach { (label, status, roleName) ->
                     TextButton(enabled = !busy, onClick = {
                         memberAction = null
                         ask(label + " — " + m.str("displayName") + "?") {
-                            submit(writes.update(m.reference, mapOf("status" to status, "role" to roleName)), "Member updated.")
+                            submit(writes.update(m.reference, mapOf("status" to status, "role" to roleName)), "Access updated.")
                         }
                     }) { Text(label) }
                 }
@@ -925,7 +880,6 @@ private fun sectionDescription(name: String): String = when (name) {
     var description by remember { mutableStateOf(existing.str("description")) }
     var category by remember { mutableStateOf(existing.str("category")) }
     var campus by remember { mutableStateOf(existing.str("campus")) }
-    var open by remember { mutableStateOf(existing.str("joinPolicy") == "open") }
     val valid = name.trim().length in 3..80 && description.trim().length in 10..1200 && category.trim().length in 2..40 && campus.trim().length in 2..100
     AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (existing == null) "Host a club" else "Club settings") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -933,11 +887,11 @@ private fun sectionDescription(name: String): String = when (name) {
             OutlinedTextField(category, { category = it.take(40) }, label = { Text("Category") }, enabled = !active, singleLine = true)
             OutlinedTextField(campus, { campus = it.take(100) }, label = { Text("College / campus") }, enabled = !active, singleLine = true)
             OutlinedTextField(description, { description = it.take(1200) }, label = { Text("Description") }, minLines = 3)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Switch(checked = open, onCheckedChange = { open = it }); Text(if (open) "Anyone can join after club approval" else "Membership requires club approval") }
+            Text("Approved clubs are open to signed-in students. Staff access is managed separately.")
             Text("New clubs require platform approval. Approved club names and campuses are locked to prevent impersonation.")
         } },
         confirmButton = { Button(enabled = valid && !busy, onClick = { save(mapOf("name" to name.trim(), "description" to description.trim(),
-            "category" to category.trim(), "campus" to campus.trim(), "joinPolicy" to if (open) "open" else "approval")) }) { Text(if (busy) "Saving…" else "Save") } },
+            "category" to category.trim(), "campus" to campus.trim(), "joinPolicy" to "open")) }) { Text(if (busy) "Saving…" else "Save") } },
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
@@ -986,55 +940,24 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
-@Composable private fun EventRsvp(post: DocumentSnapshot, uid: String, displayName: String, joined: Boolean, staff: Boolean, active: Boolean, busy: Boolean,
+@Composable private fun EventRsvp(post: DocumentSnapshot, uid: String, displayName: String, canAccess: Boolean, staff: Boolean, active: Boolean, busy: Boolean,
     submit: (Task<Void>, String) -> Unit) {
     val ref = remember(post.reference, uid) { post.reference.collection("rsvps").document(uid) }
-    val rsvp = observeDoc(if (joined) ref else null)
+    val rsvp = observeDoc(if (canAccess) ref else null)
     var show by remember(post.id) { mutableStateOf(false) }
     val attendees = observeRows(remember(post.reference, staff, show) { if (staff && show) post.reference.collection("rsvps").limit(200) else null })
     val attendance = observeRows(remember(post.reference, staff, show) { if (staff && show) post.reference.collection("attendance").limit(200) else null })
-    val ownAttendance = observeDoc(remember(post.reference, uid, joined) { if (joined) post.reference.collection("attendance").document(uid) else null })
+    val ownAttendance = observeDoc(remember(post.reference, uid, canAccess) { if (canAccess) post.reference.collection("attendance").document(uid) else null })
     val started = post.getTimestamp("startsAt")?.toDate()?.let { !it.after(Date()) } == true
     val open = post.str("status") == "published" && !started
     if (ownAttendance.doc?.exists() == true) Text("Attendance: " + ownAttendance.doc.label("status"))
-    if (joined && rsvp.error != null) ClubState("Registration unavailable", rsvp.error, Icons.Default.ErrorOutline, rsvp.retry)
-    if (joined && open && !rsvp.loading && rsvp.error == null) {
+    if (canAccess && rsvp.error != null) ClubState("Registration unavailable", rsvp.error, Icons.Default.ErrorOutline, rsvp.retry)
+    if (canAccess && open && !rsvp.loading && rsvp.error == null) {
         val going = rsvp.doc?.exists() == true
         OutlinedButton(enabled = !busy, onClick = {
             val task = if (going) ref.delete() else ref.set(mapOf("uid" to uid, "displayName" to displayName, "createdAt" to FieldValue.serverTimestamp()))
             submit(task, if (going) "RSVP cancelled." else "RSVP confirmed.")
         }) { Text(if (going) "Cancel RSVP" else "RSVP · I'm going") }
-    }
-    val clubId = post.reference.parent.parent?.id.orEmpty()
-    var scanUid by remember(post.id) { mutableStateOf<String?>(null) }
-    var scanError by remember(post.id) { mutableStateOf("") }
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val raw = result.contents
-        if (raw != null) {
-            val parts = raw.split('|')
-            if (parts.size == 3 && parts[0] == "UNILINK-CLUB-V1" && parts[1] == clubId &&
-                parts[2].length in 1..128 && parts[2].none { it == '/' || it == '|' } && parts[2] !in listOf(".", "..")) {
-                scanUid = parts[2]; scanError = ""
-            } else scanError = "Not a valid membership card for this club."
-        }
-    }
-    val scanned = observeDoc(remember(post.reference, scanUid) { scanUid?.let { post.reference.collection("rsvps").document(it) } })
-    if (staff && active && started && post.str("status") == "published") {
-        OutlinedButton(enabled = !busy, onClick = {
-            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan club membership card").setBeepEnabled(false))
-        }) { Text("Scan member QR") }
-        if (scanError.isNotBlank()) Text(scanError, color = MaterialTheme.colorScheme.error)
-        scanUid?.let { attendeeUid ->
-            AlertDialog(onDismissRequest = { scanUid = null }, title = { Text("Confirm check-in") },
-                text = { Text(if (scanned.loading) "Checking RSVP…" else if (scanned.doc?.exists() == true)
-                    "Registered attendee: " + scanned.doc.str("displayName") + ". Confirm identity in person; QR codes can be copied."
-                    else "No accessible RSVP for this member.") },
-                confirmButton = { Button(enabled = !busy && scanned.doc?.exists() == true, onClick = {
-                    scanUid = null
-                    submit(post.reference.collection("attendance").document(attendeeUid).set(mapOf(
-                        "uid" to attendeeUid, "status" to "present", "updatedBy" to uid, "updatedAt" to FieldValue.serverTimestamp())), "Check-in recorded.")
-                }) { Text("Mark present") } }, dismissButton = { TextButton(onClick = { scanUid = null }) { Text("Cancel") } })
-        }
     }
     if (staff) {
         TextButton(onClick = { show = !show }) { Text(if (show) "Hide attendee list" else "View RSVPs") }
@@ -1101,21 +1024,18 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
 
-@Composable private fun MembershipCard(clubId: String, clubName: String, uid: String, name: String, role: String, dismiss: () -> Unit) {
-    val bitmap = remember(clubId, uid) {
-        try {
-            val matrix = QRCodeWriter().encode("UNILINK-CLUB-V1|" + clubId + "|" + uid, BarcodeFormat.QR_CODE, 420, 420)
-            val pixels = IntArray(420 * 420) { index -> if (matrix[index % 420, index / 420]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-            android.graphics.Bitmap.createBitmap(pixels, 420, 420, android.graphics.Bitmap.Config.ARGB_8888)
-        } catch (_: Exception) { null }
-    }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Membership card") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            ClubHero(clubName, "MEMBERSHIP CARD")
-            Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            StatusPill(role.replaceFirstChar { it.uppercase() }, true)
-            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Club membership QR code", modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)))
-            else Text("QR unavailable")
-            Text("For staff-assisted check-in. Contains your club and account ID; do not share publicly. Not an official university ID or proof of identity.")
-        } }, confirmButton = { TextButton(onClick = dismiss) { Text("Close") } })
+@Composable private fun AccessRecordForm(busy: Boolean, canAssignStaff: Boolean, ownUid: String, ownerUid: String, dismiss: () -> Unit, save: (String, String) -> Unit) {
+    var account by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf(if (canAssignStaff) "moderator" else "banned") }
+    val id = account.trim()
+    val valid = id.length in 1..128 && id.none { it == '/' || it == '\\' || it.isWhitespace() } && id !in listOf(".", "..", ownUid, ownerUid)
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("Manage account access") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(account, { account = it.take(128) }, label = { Text("Firebase account UID") }, singleLine = true)
+            Text("Use the student's exact account UID. For an existing access record, use Manage access in the list.")
+            (if (canAssignStaff) listOf("moderator","admin","banned") else listOf("banned")).forEach { option ->
+                FilterChip(selected = role == option, onClick = { role = option }, label = { Text(if (option == "banned") "Block access" else option.replaceFirstChar { it.uppercase() }) })
+            }
+        } }, confirmButton = { Button(enabled = valid && !busy, onClick = { save(id, role) }) { Text(if (busy) "Saving…" else "Save") } },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
 }
