@@ -112,7 +112,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="6dp"
-                                android:text="100,175"
+                                android:text="—"
                                 android:textColor="?attr/textPrimaryColor"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
@@ -218,6 +218,26 @@
                 android:minHeight="48dp"
                 android:text="@string/clubs_home_entry"
                 android:textAllCaps="false" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="6dp"
+                android:text="Campus pulse"
+                android:textColor="?attr/textPrimaryColor"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/tvFeedState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="20dp"
+                android:padding="16dp"
+                android:textColor="?attr/textSecondaryColor"
+                android:textSize="14sp"
+                android:visibility="gone" />
 
             <!-- Main Activity Feed RecyclerView -->
             <androidx.recyclerview.widget.RecyclerView

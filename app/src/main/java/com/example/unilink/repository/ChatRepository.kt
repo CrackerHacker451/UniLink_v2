@@ -529,18 +529,21 @@ class ChatRepository {
         sendMessage(targetChatId, text, senderUsername, isGroup, receiverId, onComplete = onComplete)
     }
 
-    fun getRecentChats(onChatsUpdate: (List<ChatRoom>) -> Unit): ListenerRegistration? {
+    fun getRecentChats(onError: ((Exception) -> Unit)? = null, onChatsUpdate: (List<ChatRoom>) -> Unit): ListenerRegistration? {
         val currentUserId = auth.currentUser?.uid ?: return null
         return db.collection("chats")
             .whereArrayContains("participants", currentUserId)
             .addSnapshotListener { snapshots, e ->
-                if (e != null) return@addSnapshotListener
+                if (e != null) {
+                    onError?.invoke(e)
+                    return@addSnapshotListener
+                }
                 val chats = snapshots?.mapNotNull { doc ->
-                    doc.toObject(ChatRoom::class.java).apply {
-                        if (this.chatId.isEmpty()) {
-                            this.chatId = doc.id
+                    try {
+                        doc.toObject(ChatRoom::class.java).apply {
+                            if (this.chatId.isEmpty()) this.chatId = doc.id
                         }
-                    }
+                    } catch (_: Exception) { null }
                 } ?: emptyList()
                 onChatsUpdate(chats.sortedByDescending { it.timestampDate?.time ?: 0L })
             }
