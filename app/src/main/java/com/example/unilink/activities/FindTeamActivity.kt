@@ -16,6 +16,7 @@ import com.example.unilink.models.Project
 import com.example.unilink.repository.ProjectRepository
 import com.example.unilink.utils.ThemeUtils
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.android.gms.ads.AdRequest
 import kotlinx.coroutines.launch
 
@@ -26,6 +27,7 @@ class FindTeamActivity : AppCompatActivity() {
     private val auth = FirebaseAuth.getInstance()
     private var allProjects = listOf<Project>()
     private lateinit var projectAdapter: ProjectAdapter
+    private var teamListener: ListenerRegistration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -40,7 +42,6 @@ class FindTeamActivity : AppCompatActivity() {
         setupRecyclerView()
         setupSearch()
         setupCategories()
-        fetchTeams()
         loadBannerAd()
 
         binding.fabCreateTeam.setOnClickListener {
@@ -130,14 +131,28 @@ class FindTeamActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun fetchTeams() {
+    override fun onStart() {
+        super.onStart()
         binding.progressBar.visibility = View.VISIBLE
-        projectRepository.getAllProjects { projects ->
-            if (isFinishing || isDestroyed) return@getAllProjects
-            binding.progressBar.visibility = View.GONE
-            allProjects = projects
-            updateRecyclerView(projects)
-        }
+        teamListener = projectRepository.getAllProjects(
+            onError = {
+                binding.progressBar.visibility = View.GONE
+                allProjects = emptyList()
+                updateRecyclerView(allProjects)
+                Toast.makeText(this, R.string.shared_teams_unavailable, Toast.LENGTH_SHORT).show()
+            },
+            onResult = { projects ->
+                binding.progressBar.visibility = View.GONE
+                allProjects = projects
+                filterProjects(binding.etSearchTeam.text.toString())
+            }
+        )
+    }
+
+    override fun onStop() {
+        teamListener?.remove()
+        teamListener = null
+        super.onStop()
     }
 
     private fun filterProjects(query: String) {
