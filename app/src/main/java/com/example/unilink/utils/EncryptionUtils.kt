@@ -7,10 +7,8 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * End-to-End Encryption Utility
- * Uses AES-GCM (256-bit) which is industry-standard for secure messaging.
- * Note: For true E2EE, keys should be derived from user-specific secrets 
- * and never sent to the server.
+ * Legacy chat encryption for compatibility with existing clients.
+ * The shared application key means this is not end-to-end encryption.
  */
 object EncryptionUtils {
     private const val ALGORITHM = "AES/GCM/NoPadding"
@@ -26,7 +24,7 @@ object EncryptionUtils {
         return SecretKeySpec(keyBytes, "AES")
     }
 
-    fun encrypt(plainText: String, chatId: String): String {
+    fun encrypt(plainText: String, chatId: String): String? {
         return try {
             val key = generateKey(MASTER_SEED + chatId)
             val cipher = Cipher.getInstance(ALGORITHM)
@@ -43,7 +41,7 @@ object EncryptionUtils {
             
             Base64.encodeToString(combined, Base64.DEFAULT)
         } catch (e: Exception) {
-            plainText // Fallback
+            null // Never send plaintext when encryption fails.
         }
     }
 
