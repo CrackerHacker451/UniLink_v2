@@ -59,6 +59,10 @@ class HomeFragment : Fragment() {
     private var renderHighlights: (() -> Unit)? = null
     private var latestFeed: List<Post>? = null
     private var feedLoadFailed = false
+    private val postBatchSize = 24
+    private var visiblePostLimit = postBatchSize
+    private var mayHaveOlderPosts = false
+    private var expandingFeed = false
     private var storiesListener: ListenerRegistration? = null
     private var doubtsListener: ListenerRegistration? = null
     private var duelsListener: ListenerRegistration? = null
@@ -98,6 +102,14 @@ class HomeFragment : Fragment() {
             setHasFixedSize(true)
             setItemViewCacheSize(8)
             overScrollMode = View.OVER_SCROLL_NEVER
+            addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                override fun onScrolled(list: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                    if (dy <= 0) return
+                    val last = (list.layoutManager as? LinearLayoutManager)
+                        ?.findLastVisibleItemPosition() ?: return
+                    if (last >= 0 && last >= postAdapter.itemCount - 4) showOlderPosts()
+                }
+            })
             itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
                 supportsChangeAnimations = false
             }
@@ -107,6 +119,7 @@ class HomeFragment : Fragment() {
     private fun setupRefreshLayout() {
         binding.swipeRefreshHome.apply {
             setOnRefreshListener {
+                expandingFeed = false
                 fetchFeed()
                 postDelayed({
                     _binding?.swipeRefreshHome?.isRefreshing = false
@@ -440,29 +453,50 @@ class HomeFragment : Fragment() {
         startActivity(Intent(context, clazz))
     }
 
-    private fun fetchFeed() {
+    private fun showOlderPosts() {
+        if (!mayHaveOlderPosts || expandingFeed || _binding == null) return
+        expandingFeed = true
+        fetchFeed(visiblePostLimit + postBatchSize)
+    }
+
+    private fun fetchFeed(limit: Int = visiblePostLimit) {
+        val extending = limit > visiblePostLimit
         feedListener?.remove()
-        feedListener = liveFeedRepository.observeCampusPulse(onError = {
+        feedListener = liveFeedRepository.observeHomePage(limit, onError = {
+            expandingFeed = false
             feedLoadFailed = true
             renderHighlights?.invoke()
             _binding?.let { binding ->
                 binding.swipeRefreshHome.isRefreshing = false
-                binding.tvFeedState.text = "Could not refresh campus feed. Pull down to retry."
+                binding.tvFeedState.text = if (extending) "Could not load older posts. Tap to retry."
+                    else "Could not refresh campus feed. Pull down to retry."
                 binding.tvFeedState.isVisible = true
+                binding.tvFeedState.setOnClickListener(if (extending) View.OnClickListener { showOlderPosts() } else null)
             }
-        }) { posts ->
+        }) { posts, mayHaveOlder, fromCache ->
+            val binding = _binding ?: return@observeHomePage
+            // A sparse cache must not hide already displayed posts or end pagination.
+            if (fromCache && posts.size < latestFeed.orEmpty().size) return@observeHomePage
+            if (!fromCache) {
+                visiblePostLimit = limit
+                mayHaveOlderPosts = mayHaveOlder
+                expandingFeed = false
+                binding.swipeRefreshHome.isRefreshing = false
+            }
             latestFeed = posts
             feedLoadFailed = false
             renderHighlights?.invoke()
-            _binding?.let { binding ->
-                binding.swipeRefreshHome.isRefreshing = false
-                binding.tvFeedState.text = "No campus posts yet. Be the first to share an update."
-                binding.tvFeedState.isVisible = posts.isEmpty()
-                binding.rvActivityFeed.visibility = View.VISIBLE
-                postAdapter.submitList(posts) {
-                    try { binding.rvActivityFeed.requestLayout() } catch (_: Exception) {}
-                }
+            val canLookFurther = posts.isEmpty() && mayHaveOlderPosts
+            binding.tvFeedState.text = when {
+                expandingFeed -> "Loading older posts…"
+                canLookFurther -> "No posts in this batch. Tap to check older posts."
+                posts.isEmpty() && fromCache -> "Loading campus posts…"
+                else -> "No campus posts yet. Be the first to share an update."
             }
+            binding.tvFeedState.isVisible = posts.isEmpty()
+            binding.tvFeedState.setOnClickListener(if (canLookFurther) View.OnClickListener { showOlderPosts() } else null)
+            binding.rvActivityFeed.visibility = View.VISIBLE
+            postAdapter.submitList(posts)
         }
     }
 
@@ -474,6 +508,9 @@ class HomeFragment : Fragment() {
         highlightsDialog?.dismiss()
         latestFeed = null
         feedLoadFailed = false
+        visiblePostLimit = postBatchSize
+        mayHaveOlderPosts = false
+        expandingFeed = false
         _binding = null
     }
 }
