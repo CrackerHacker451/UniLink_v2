@@ -394,30 +394,31 @@ class UserRepository {
 
     fun addUniCoins(amount: Int, onComplete: (Boolean) -> Unit) {
         val uid = auth.currentUser?.uid ?: return onComplete(false)
-        db.collection("users").document(uid).get().addOnSuccessListener { doc ->
-            val currentCoins = doc.getLong("uniCoins") ?: 0L
-            val newCoins = (currentCoins + amount.toLong()).coerceAtMost(5000L).coerceAtLeast(0L)
-            db.collection("users").document(uid).update("uniCoins", newCoins)
-                .addOnCompleteListener { onComplete(it.isSuccessful) }
-        }.addOnFailureListener {
-            onComplete(false)
-        }
+        if (amount <= 0) return onComplete(false)
+        val wallet = db.collection("users").document(uid)
+        db.runTransaction { tx ->
+            val current = tx.get(wallet).getLong("uniCoins") ?: 0L
+            val updated = (current.coerceIn(0L, 5000L) + amount.toLong()).coerceAtMost(5000L)
+            if (updated != current) tx.update(wallet, "uniCoins", updated)
+            Unit
+        }.addOnCompleteListener { task -> onComplete(task.isSuccessful) }
     }
 
     fun deductUniCoins(amount: Int, onComplete: (Boolean, String?) -> Unit) {
         val uid = auth.currentUser?.uid ?: return onComplete(false, "Not logged in")
-        db.collection("users").document(uid).get().addOnSuccessListener { doc ->
-            val currentCoins = doc.getLong("uniCoins") ?: 0L
-            if (currentCoins < amount) {
-                onComplete(false, "Insufficient UniCoins balance ($amount required)")
-                return@addOnSuccessListener
+        if (amount <= 0) return onComplete(false, "Enter a positive amount")
+        val wallet = db.collection("users").document(uid)
+        db.runTransaction { tx ->
+            val current = tx.get(wallet).getLong("uniCoins") ?: 0L
+            if (current < amount.toLong()) {
+                throw IllegalStateException("Insufficient UniCoins balance ($amount required)")
             }
-            val newCoins = (currentCoins - amount.toLong()).coerceAtLeast(0L)
-            db.collection("users").document(uid).update("uniCoins", newCoins)
-                .addOnSuccessListener { onComplete(true, "Successfully spent $amount UniCoins!") }
-                .addOnFailureListener { onComplete(false, it.message) }
-        }.addOnFailureListener {
-            onComplete(false, "Failed to connect to user wallet")
+            tx.update(wallet, "uniCoins", current - amount.toLong())
+            Unit
+        }.addOnSuccessListener {
+            onComplete(true, "Successfully spent $amount UniCoins!")
+        }.addOnFailureListener { error ->
+            onComplete(false, error.message ?: "Failed to connect to user wallet")
         }
     }
 
