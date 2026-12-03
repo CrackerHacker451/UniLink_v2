@@ -22,6 +22,8 @@ class LeaderboardActivity : AppCompatActivity() {
     private val auth = FirebaseAuth.getInstance()
 
     private var currentFilter = "XP" // XP, Trust, Coins
+    private var leaderboardUsers: List<User>? = null
+    private var personalUser: User? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -36,7 +38,7 @@ class LeaderboardActivity : AppCompatActivity() {
         binding.rvLeaderboard.apply {
             layoutManager = LinearLayoutManager(this@LeaderboardActivity)
             setHasFixedSize(true)
-            setItemViewCacheSize(25)
+            setItemViewCacheSize(8)
         }
 
         setupChipFilters()
@@ -53,27 +55,31 @@ class LeaderboardActivity : AppCompatActivity() {
                 binding.chipCoins.isChecked -> "Coins"
                 else -> "XP"
             }
-            loadLeaderboard()
+            renderLoadedUsers()
         }
     }
 
     private fun loadLeaderboard() {
-        val currentUid = auth.currentUser?.uid ?: ""
-        userRepository.getAllUsers { fetchedUsers ->
-            if (isFinishing || isDestroyed) return@getAllUsers
-
-            val mutableUsers = fetchedUsers.toMutableList()
-            if (currentUid.isNotEmpty() && mutableUsers.none { it.uid == currentUid }) {
-                userRepository.getCurrentUser { myUser ->
-                    if (myUser != null && mutableUsers.none { it.uid == currentUid }) {
-                        mutableUsers.add(myUser)
-                    }
-                    renderLeaderboardUI(mutableUsers, currentUid)
-                }
-            } else {
-                renderLeaderboardUI(mutableUsers, currentUid)
+        val currentUid = auth.currentUser?.uid.orEmpty()
+        if (currentUid.isNotEmpty()) {
+            userRepository.getCurrentUser { user ->
+                if (isFinishing || isDestroyed) return@getCurrentUser
+                personalUser = user
+                renderLoadedUsers()
             }
         }
+        userRepository.getAllUsers { users ->
+            if (isFinishing || isDestroyed) return@getAllUsers
+            leaderboardUsers = users
+            renderLoadedUsers()
+        }
+    }
+
+    private fun renderLoadedUsers() {
+        val users = leaderboardUsers ?: return
+        val me = personalUser
+        val all = if (me != null && users.none { it.uid == me.uid }) users + me else users
+        renderLeaderboardUI(all, auth.currentUser?.uid.orEmpty())
     }
 
     private fun renderLeaderboardUI(users: List<User>, currentUid: String) {
@@ -83,6 +89,7 @@ class LeaderboardActivity : AppCompatActivity() {
             else -> users.sortedByDescending { it.totalXp }
         }
 
+        binding.tvEmptyLeaderboard.text = "No rankings available yet."
         binding.tvEmptyLeaderboard.visibility = if (sortedUsers.isEmpty()) View.VISIBLE else View.GONE
 
         if (sortedUsers.isNotEmpty()) {
@@ -157,9 +164,9 @@ class LeaderboardActivity : AppCompatActivity() {
             ImageLoaderUtils.loadSmartImage(binding.ivMyAvatar, myUser.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = true, fallbackName = myUser.name)
 
             binding.tvMyRankSubtitle.text = when (myRankNumber) {
-                1 -> "🏆 You are #1 on Campus! Legend!"
-                2, 3 -> "🥇 Top 3 Leader! Keep shining!"
-                else -> "Rank #$myRankNumber • Keep grinding to reach Top 3! 🚀"
+                1 -> "You lead this category"
+                2, 3 -> "Top three in this category"
+                else -> "Your campus ranking"
             }
 
             binding.cardMyRank.setOnClickListener {
