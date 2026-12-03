@@ -53,7 +53,14 @@ class HomeFragment : Fragment() {
     private val chatRepository = ChatRepository()
     private val notificationRepository = NotificationRepository()
 
-    private var userListener: ListenerRegistration? = null
+    private var coinListener: ListenerRegistration? = null
+    private var coinAuthListener: FirebaseAuth.AuthStateListener? = null
+    private var walletUid: String? = null
+    private var walletBalance: Long? = null
+    private var walletBalanceIsCached = false
+    private var walletUnavailable = false
+    private var walletDialog: android.app.Dialog? = null
+    private var renderWallet: (() -> Unit)? = null
     private var feedListener: ListenerRegistration? = null
     private var highlightsDialog: android.app.Dialog? = null
     private var renderHighlights: (() -> Unit)? = null
@@ -140,23 +147,178 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun formatCompactCount(count: Int): String {
-        val safeCount = count.coerceAtMost(5000).coerceAtLeast(0)
-        return when {
-            safeCount >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", safeCount / 1_000.0)
-            else -> safeCount.toString()
-        }
+    private fun setupUI() {
+        val auth = FirebaseAuth.getInstance()
+        coinAuthListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (_binding == null) return@AuthStateListener
+            val uid = firebaseAuth.currentUser?.uid
+            if (uid == walletUid && coinListener != null) return@AuthStateListener
+            coinListener?.remove()
+            coinListener = null
+            if (uid != walletUid) walletDialog?.dismiss()
+            walletUid = uid
+            walletBalance = null
+            walletBalanceIsCached = false
+            walletUnavailable = uid == null
+            updateWalletUi()
+            if (uid != null) {
+                coinListener = FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
+                        if (_binding == null || walletUid != uid || FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                            return@addSnapshotListener
+                        }
+                        if (error != null) {
+                            walletUnavailable = true
+                            updateWalletUi()
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+                        val cached = snapshot.metadata.isFromCache
+                        if (cached && (!snapshot.exists() || walletBalance != null)) return@addSnapshotListener
+                        val coins = if (snapshot.exists()) {
+                            (snapshot.get("uniCoins") as? Number)?.toLong()
+                                ?: if (!snapshot.contains("uniCoins")) 0L else null
+                        } else null
+                        walletBalance = coins
+                        walletBalanceIsCached = cached
+                        walletUnavailable = coins == null
+                        if (!cached && coins != null) recordConfirmedWalletBalance(uid, coins)
+                        updateWalletUi()
+                    }
+            }
+        }.also { auth.addAuthStateListener(it) }
     }
 
-    private fun setupUI() {
-        userListener?.remove()
-        userListener = userRepository.observeCurrentUser { user ->
-            _binding?.apply {
-                user?.let {
-                    tvHeaderUniCoins.text = formatCompactCount(it.uniCoins)
-                }
+    private fun formatWalletBalance(value: Long): String =
+        java.text.NumberFormat.getIntegerInstance().format(value)
+
+    private fun updateWalletUi() {
+        val binding = _binding ?: return
+        val label = walletBalance?.let(::formatWalletBalance)
+        binding.tvHeaderUniCoins.text = label ?: "—"
+        binding.cardHeaderStats.contentDescription = if (label == null) {
+            "Open UniCoins Wallet"
+        } else {
+            "Open UniCoins Wallet. Balance: $label"
+        }
+        renderWallet?.invoke()
+    }
+
+    private fun walletPrefs(): android.content.SharedPreferences? =
+        context?.getSharedPreferences("observed_unicoin_wallet", android.content.Context.MODE_PRIVATE)
+
+    private fun readWalletHistory(uid: String): org.json.JSONArray = runCatching {
+        org.json.JSONArray(walletPrefs()?.getString("history_$uid", "[]") ?: "[]")
+    }.getOrElse { org.json.JSONArray() }
+
+    private fun recordConfirmedWalletBalance(uid: String, balance: Long) {
+        val prefs = walletPrefs() ?: return
+        val key = "balance_$uid"
+        val previous = if (prefs.contains(key)) prefs.getLong(key, balance) else null
+        if (previous == balance) return
+        val editor = prefs.edit().putLong(key, balance)
+        if (previous != null) {
+            val previousHistory = readWalletHistory(uid)
+            val history = org.json.JSONArray().put(org.json.JSONObject()
+                .put("difference", balance - previous)
+                .put("balance", balance)
+                .put("observedAt", System.currentTimeMillis()))
+            for (i in 0 until minOf(previousHistory.length(), 49)) {
+                previousHistory.optJSONObject(i)?.let { history.put(it) }
+            }
+            editor.putString("history_$uid", history.toString())
+        }
+        editor.apply()
+    }
+
+    private fun showUniCoinsWallet() {
+        val ctx = context ?: return
+        if (walletDialog?.isShowing == true) return
+        val dialog = android.app.Dialog(ctx)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val padding = (20 * resources.displayMetrics.density).toInt()
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val toolbar = com.google.android.material.appbar.MaterialToolbar(ctx).apply {
+            title = "UniCoins Wallet"
+            setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+            setNavigationContentDescription("Back")
+            setNavigationOnClickListener { dialog.dismiss() }
+        }
+        root.addView(toolbar, android.widget.LinearLayout.LayoutParams(match, wrap))
+        val scroll = android.widget.ScrollView(ctx)
+        val content = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(padding, padding, padding, padding)
+        }
+        scroll.addView(content)
+        root.addView(scroll, android.widget.LinearLayout.LayoutParams(match, 0, 1f))
+
+        fun label(value: String, size: Float, heading: Boolean = false): TextView = TextView(ctx).apply {
+            text = value
+            textSize = size
+            setPadding(0, padding / 3, 0, padding / 3)
+            if (heading) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        content.addView(label("Current balance", 15f, true))
+        val balance = label("—", 32f, true)
+        balance.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        content.addView(balance)
+        val state = label("", 13f)
+        content.addView(state)
+        content.addView(com.google.android.material.button.MaterialButton(ctx).apply {
+            text = "Campus Streak Rewards"
+            setOnClickListener {
+                dialog.dismiss()
+                showStreakModal()
+            }
+        })
+        content.addView(label("Balance history", 20f, true))
+        content.addView(label(
+            "Changes confirmed by Firebase while using this device. Changes between visits may appear as one entry.",
+            13f
+        ))
+        val entries = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        content.addView(entries)
+        renderWallet = {
+            val amount = walletBalance
+            balance.text = amount?.let { "${formatWalletBalance(it)} UniCoins" } ?: "—"
+            state.text = when {
+                walletUnavailable && amount != null -> "Showing the last available balance."
+                walletUnavailable -> "Balance unavailable."
+                walletBalanceIsCached -> "Saved balance. Waiting for sync."
+                amount == null -> "Loading balance…"
+                else -> ""
+            }
+            state.isVisible = state.text.isNotEmpty()
+            entries.removeAllViews()
+            val history = walletUid?.let(::readWalletHistory) ?: org.json.JSONArray()
+            if (history.length() == 0) entries.addView(label("No balance changes recorded yet.", 14f))
+            val dateFormat = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            for (i in 0 until history.length()) {
+                val entry = history.optJSONObject(i) ?: continue
+                val difference = entry.optLong("difference")
+                val signed = (if (difference > 0) "+" else "") + formatWalletBalance(difference)
+                val remaining = formatWalletBalance(entry.optLong("balance"))
+                val date = dateFormat.format(java.util.Date(entry.optLong("observedAt")))
+                entries.addView(label("$signed UniCoins · Balance $remaining\nObserved $date", 14f))
             }
         }
+        dialog.setOnDismissListener {
+            renderWallet = null
+            walletDialog = null
+        }
+        walletDialog = dialog
+        renderWallet?.invoke()
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.window?.setLayout(match, match)
     }
 
     private fun setupClickListeners() {
@@ -173,9 +335,10 @@ class HomeFragment : Fragment() {
             navigateTo(LeaderboardActivity::class.java, it)
         }
 
+        binding.cardHeaderStats.isFocusable = true
         binding.cardHeaderStats.setOnClickListener {
             HapticUtils.playSelection(it)
-            showStreakModal()
+            showUniCoinsWallet()
         }
 
         binding.btnEyeComfort.setOnClickListener {
@@ -502,7 +665,13 @@ class HomeFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        userListener?.remove()
+        coinAuthListener?.let { FirebaseAuth.getInstance().removeAuthStateListener(it) }
+        coinAuthListener = null
+        coinListener?.remove()
+        coinListener = null
+        walletDialog?.dismiss()
+        walletUid = null
+        walletBalance = null
         feedListener?.remove()
         notificationListener?.remove()
         highlightsDialog?.dismiss()
