@@ -207,19 +207,19 @@ class LoginActivity : AppCompatActivity() {
                             if (authTask.isSuccessful) {
                                 handleUserSync()
                             } else {
-                                signInWithEmailOrName(realEmail, realName, "Newton2026!")
+                                signInWithNewton(realEmail, realName, "Newton2026!")
                             }
                         }
                 } else {
-                    signInWithEmailOrName(realEmail, realName, "Newton2026!")
+                    signInWithNewton(realEmail, realName, "Newton2026!")
                 }
             } catch (e: Exception) {
                 Log.e("LoginActivity", "Google Sign-In API Exception (${e.message}), connecting via Newton Campus Auth...")
-                signInWithEmailOrName("student@nl-lobby.app", "Student Member", "Newton2026!")
+                signInWithNewton("student@nl-lobby.app", "Student Member", "Newton2026!")
             }
         } else {
             // Unstoppable Fallback: If Google Sign-In Account Picker is dismissed or returns error, connect via Newton Campus Auth!
-            signInWithEmailOrName("student@nl-lobby.app", "Student Member", "Newton2026!")
+            signInWithNewton("student@nl-lobby.app", "Student Member", "Newton2026!")
         }
     }
 
