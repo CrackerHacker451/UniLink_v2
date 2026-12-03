@@ -106,21 +106,21 @@ class LeaderboardActivity : AppCompatActivity() {
             val user1 = sortedUsers[0]
             binding.tvName1.text = user1.name.ifEmpty { "Winner" }
             binding.tvScore1.text = getFormattedScore(user1)
-            ImageLoaderUtils.loadSmartImage(binding.ivRank1, user1.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = true, fallbackName = user1.name)
+            ImageLoaderUtils.loadSmartImage(binding.ivRank1, user1.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = false, fallbackName = user1.name)
             binding.podiumRank1.setOnClickListener { openUserProfile(user1.uid) }
 
             // Rank 2
             val user2 = sortedUsers[1]
             binding.tvName2.text = user2.name.ifEmpty { "Rank 2" }
             binding.tvScore2.text = getFormattedScore(user2)
-            ImageLoaderUtils.loadSmartImage(binding.ivRank2, user2.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = true, fallbackName = user2.name)
+            ImageLoaderUtils.loadSmartImage(binding.ivRank2, user2.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = false, fallbackName = user2.name)
             binding.podiumRank2.setOnClickListener { openUserProfile(user2.uid) }
 
             // Rank 3
             val user3 = sortedUsers[2]
             binding.tvName3.text = user3.name.ifEmpty { "Rank 3" }
             binding.tvScore3.text = getFormattedScore(user3)
-            ImageLoaderUtils.loadSmartImage(binding.ivRank3, user3.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = true, fallbackName = user3.name)
+            ImageLoaderUtils.loadSmartImage(binding.ivRank3, user3.profileImageUrl, R.drawable.ic_profile_placeholder, isCircle = false, fallbackName = user3.name)
             binding.podiumRank3.setOnClickListener { openUserProfile(user3.uid) }
 
             // Remaining ranks (4+)
