@@ -55,6 +55,10 @@ class HomeFragment : Fragment() {
 
     private var userListener: ListenerRegistration? = null
     private var feedListener: ListenerRegistration? = null
+    private var highlightsDialog: android.app.Dialog? = null
+    private var renderHighlights: (() -> Unit)? = null
+    private var latestFeed: List<Post>? = null
+    private var feedLoadFailed = false
     private var storiesListener: ListenerRegistration? = null
     private var doubtsListener: ListenerRegistration? = null
     private var duelsListener: ListenerRegistration? = null
@@ -145,9 +149,10 @@ class HomeFragment : Fragment() {
     private fun setupClickListeners() {
         binding.btnCampusClubs.setOnClickListener { navigateTo(ClubsActivity::class.java, it) }
 
+        binding.btnSparklesHighlights.contentDescription = "Campus Life Highlights"
         binding.btnSparklesHighlights.setOnClickListener {
             HapticUtils.playSelection(it)
-            showCampusDashboardSheet()
+            showCampusHighlights()
         }
 
         binding.btnLeaderboardHeader.setOnClickListener {
@@ -202,6 +207,59 @@ class HomeFragment : Fragment() {
             true
         }
         popup.show()
+    }
+
+    private fun showCampusHighlights() {
+        val ctx = context ?: return
+        if (highlightsDialog?.isShowing == true) return
+        val dialog = android.app.Dialog(ctx)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val toolbar = com.google.android.material.appbar.MaterialToolbar(ctx).apply {
+            title = "Campus Life Highlights"
+            setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+            setNavigationContentDescription("Back")
+            setNavigationOnClickListener { dialog.dismiss() }
+        }
+        val state = TextView(ctx).apply {
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val adapter = PostAdapter()
+        val list = androidx.recyclerview.widget.RecyclerView(ctx).apply {
+            layoutManager = LinearLayoutManager(ctx)
+            this.adapter = adapter
+        }
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        root.addView(toolbar, android.widget.LinearLayout.LayoutParams(match, wrap))
+        root.addView(state, android.widget.LinearLayout.LayoutParams(match, wrap))
+        root.addView(list, android.widget.LinearLayout.LayoutParams(match, 0, 1f))
+
+        renderHighlights = {
+            val posts = latestFeed
+            val highlights = posts.orEmpty().take(12)
+            adapter.submitList(highlights)
+            state.isVisible = highlights.isEmpty()
+            state.text = when {
+                feedLoadFailed -> "Could not load highlights. Refresh Home and try again."
+                posts == null -> "Loading campus highlights…"
+                else -> "No campus highlights yet."
+            }
+        }
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            list.adapter = null
+            renderHighlights = null
+            highlightsDialog = null
+        }
+        highlightsDialog = dialog
+        renderHighlights?.invoke()
+        dialog.show()
+        dialog.window?.setLayout(match, match)
     }
 
     private fun showCampusDashboardSheet() {
@@ -385,12 +443,17 @@ class HomeFragment : Fragment() {
     private fun fetchFeed() {
         feedListener?.remove()
         feedListener = liveFeedRepository.observeCampusPulse(onError = {
+            feedLoadFailed = true
+            renderHighlights?.invoke()
             _binding?.let { binding ->
                 binding.swipeRefreshHome.isRefreshing = false
                 binding.tvFeedState.text = "Could not refresh campus feed. Pull down to retry."
                 binding.tvFeedState.isVisible = true
             }
         }) { posts ->
+            latestFeed = posts
+            feedLoadFailed = false
+            renderHighlights?.invoke()
             _binding?.let { binding ->
                 binding.swipeRefreshHome.isRefreshing = false
                 binding.tvFeedState.text = "No campus posts yet. Be the first to share an update."
@@ -408,6 +471,9 @@ class HomeFragment : Fragment() {
         userListener?.remove()
         feedListener?.remove()
         notificationListener?.remove()
+        highlightsDialog?.dismiss()
+        latestFeed = null
+        feedLoadFailed = false
         _binding = null
     }
 }
