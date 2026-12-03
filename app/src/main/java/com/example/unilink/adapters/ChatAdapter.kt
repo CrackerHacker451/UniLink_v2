@@ -37,7 +37,8 @@ class ChatAdapter(
     private val onMessageClick: (ChatMessage, View) -> Unit,
     private val onMessageDoubleTap: (ChatMessage) -> Unit,
     private val onPollVote: (ChatMessage, String) -> Unit,
-    private val onDuelAccept: (ChatMessage) -> Unit
+    private val onDuelAccept: (ChatMessage) -> Unit,
+    private val onDoubtReply: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatItem, RecyclerView.ViewHolder>(ChatDiffCallback()) {
 
     companion object {
@@ -208,9 +209,9 @@ class ChatAdapter(
                 renderPollOptions(holder.binding.pollOptionsContainer, msg)
             }
             is DoubtViewHolder -> {
-                holder.binding.tvDoubtText.text = msg.displayMessageText
+                holder.binding.tvDoubtText.text = EncryptionUtils.decrypt(msg.displayMessageText, chatId)
                 holder.binding.tvTokenReward.text = context.getString(R.string.token_reward_format, msg.doubtReward ?: 0)
-                holder.binding.btnAnswer.setOnClickListener { }
+                holder.binding.btnAnswer.setOnClickListener { onDoubtReply(msg) }
             }
             is TokenViewHolder -> {
                 holder.binding.tvTokenAmount.text = "${msg.uniCoinAmount ?: 0} UNICOINS"
