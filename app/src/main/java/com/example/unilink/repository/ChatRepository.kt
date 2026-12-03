@@ -83,8 +83,9 @@ class ChatRepository {
         }
     }
 
-    fun sendDoubtMessage(chatId: String, question: String, rewardCoins: Int, senderUsername: String, isGroup: Boolean, receiverId: String, onComplete: (Boolean) -> Unit) {
-        val currentUserId = auth.currentUser?.uid ?: return
+    fun sendDoubtMessage(chatId: String, question: String, senderUsername: String, isGroup: Boolean, receiverId: String, onComplete: (Boolean) -> Unit) {
+        val currentUserId = auth.currentUser?.uid ?: return onComplete(false)
+        val encryptedQuestion = EncryptionUtils.encrypt(question, chatId) ?: return onComplete(false)
         val receiverUid = if (!isGroup) {
             if (receiverId.isNotEmpty()) receiverId
             else chatId.split("_").firstOrNull { it != currentUserId && it.isNotEmpty() } ?: ""
@@ -98,16 +99,17 @@ class ChatRepository {
             "senderId" to currentUserId,
             "senderUsername" to senderUsername,
             "receiverId" to receiverUid,
-            "messageText" to "🧠 Doubt: $question",
+            "messageText" to encryptedQuestion,
             "type" to "doubt",
-            "doubtReward" to rewardCoins,
+            "doubtReward" to 5,
+            "helpfulEligible" to true,
             "timestamp" to FieldValue.serverTimestamp(),
             "status" to "sent"
         )
 
         val chatRoomUpdate = hashMapOf<String, Any>(
             "chatId" to chatId,
-            "lastMessage" to "🧠 Doubt: $question",
+            "lastMessage" to "Academic question",
             "lastTimestamp" to FieldValue.serverTimestamp(),
             "isGroup" to isGroup
         )
@@ -120,28 +122,24 @@ class ChatRepository {
         batch.set(chatRoomRef, chatRoomUpdate, SetOptions.merge())
         batch.set(messageRef, doubtData)
 
-        batch.commit().addOnCompleteListener { task ->
-            if (task.isSuccessful) {
-                GlobalScope.launch(Dispatchers.IO) {
-                    val solution = GeminiRepository().getAiHint(question, true)
-                    if (solution.isNotEmpty()) {
-                        val aiMsgRef = chatRoomRef.collection("messages").document()
-                        val aiMsgData = hashMapOf(
-                            "messageId" to aiMsgRef.id,
-                            "senderId" to "uniai_genius",
-                            "senderUsername" to "✨ UniAI Genius Assistant",
-                            "receiverId" to currentUserId,
-                            "messageText" to solution,
-                            "type" to "text",
-                            "timestamp" to FieldValue.serverTimestamp(),
-                            "status" to "seen"
-                        )
-                        chatRoomRef.collection("messages").document(aiMsgRef.id).set(aiMsgData)
-                    }
+        batch.commit().addOnCompleteListener { onComplete(it.isSuccessful) }
+    }
+
+    fun markHelpfulAnswer(chatId: String, questionId: String, answerId: String, onComplete: (Boolean, String) -> Unit) {
+        com.google.firebase.functions.FirebaseFunctions.getInstance().getHttpsCallable("markHelpfulAnswer")
+            .call(mapOf("chatId" to chatId, "questionId" to questionId, "answerId" to answerId))
+            .addOnSuccessListener { onComplete(true, "Helpful answer rewarded: +5 UniCoins") }
+            .addOnFailureListener { error ->
+                val failure = error as? com.google.firebase.functions.FirebaseFunctionsException
+                val message = when (failure?.code) {
+                    com.google.firebase.functions.FirebaseFunctionsException.Code.ALREADY_EXISTS,
+                    com.google.firebase.functions.FirebaseFunctionsException.Code.RESOURCE_EXHAUSTED,
+                    com.google.firebase.functions.FirebaseFunctionsException.Code.FAILED_PRECONDITION,
+                    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED -> failure.message
+                    else -> null
                 }
+                onComplete(false, message ?: "Could not mark this answer helpful. Try again later.")
             }
-            onComplete(task.isSuccessful)
-        }
     }
 
     fun sendPollMessage(chatId: String, question: String, options: Map<String, Int>, senderUsername: String, onComplete: (Boolean) -> Unit) {
