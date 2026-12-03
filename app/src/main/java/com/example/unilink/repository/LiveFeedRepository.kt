@@ -8,8 +8,40 @@ class LiveFeedRepository {
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
 
-    fun observeCampusPulse(tagFilter: String? = null, onError: ((Exception) -> Unit)? = null, onUpdate: (List<Post>) -> Unit): com.google.firebase.firestore.ListenerRegistration {
-        return db.collection("posts").addSnapshotListener { snapshot, e ->
+    fun observeCampusPulse(
+        tagFilter: String? = null,
+        onError: ((Exception) -> Unit)? = null,
+        onUpdate: (List<Post>) -> Unit
+    ): com.google.firebase.firestore.ListenerRegistration =
+        observePosts(db.collection("posts"), tagFilter, onError, false, null, onUpdate)
+
+    fun observeHomePage(
+        limit: Int,
+        onError: (Exception) -> Unit,
+        onUpdate: (posts: List<Post>, mayHaveOlder: Boolean, isFromCache: Boolean) -> Unit
+    ): com.google.firebase.firestore.ListenerRegistration {
+        val query = db.collection("posts")
+            .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(limit.toLong())
+        var mayHaveOlder = false
+        var isFromCache = false
+        return observePosts(query, null, onError, true, { snapshot ->
+            mayHaveOlder = snapshot.size() >= limit
+            isFromCache = snapshot.metadata.isFromCache
+        }) { posts -> onUpdate(posts, mayHaveOlder, isFromCache) }
+    }
+
+    private fun observePosts(
+        query: com.google.firebase.firestore.Query,
+        tagFilter: String?,
+        onError: ((Exception) -> Unit)?,
+        ordered: Boolean,
+        onSnapshot: ((com.google.firebase.firestore.QuerySnapshot) -> Unit)?,
+        onUpdate: (List<Post>) -> Unit
+    ): com.google.firebase.firestore.ListenerRegistration {
+        val metadata = if (ordered) com.google.firebase.firestore.MetadataChanges.INCLUDE
+            else com.google.firebase.firestore.MetadataChanges.EXCLUDE
+        return query.addSnapshotListener(metadata) { snapshot, e ->
             if (e != null) {
                 onError?.invoke(e)
                 return@addSnapshotListener
@@ -72,11 +104,10 @@ class LiveFeedRepository {
                 posts = posts.filter { it.tag.contains(tagFilter, ignoreCase = true) }
             }
 
-            val sortedPosts = posts.sortedByDescending {
+            if (snapshot != null) onSnapshot?.invoke(snapshot)
+            onUpdate(if (ordered) posts else posts.sortedByDescending {
                 it.timestampDate?.time ?: System.currentTimeMillis()
-            }
-
-            onUpdate(sortedPosts)
+            })
         }
     }
 

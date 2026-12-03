@@ -59,10 +59,16 @@ service firebase.storage {
         && request.resource.contentDisposition == 'attachment';
     }
 
-    // Chat Attachments (25MB Media Limit)
+    function isChatParticipant(chatId) {
+      return isAuthenticated()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+    }
+
+    // Do not grant bucket listing or global signed-in access to private chat media.
     match /chat_media/{chatId}/{allPaths=**} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && isUnderSize(25);
+      allow get: if isChatParticipant(chatId);
+      allow create: if isChatParticipant(chatId) && isUnderSize(25);
     }
   }
 }

@@ -53,8 +53,23 @@ class HomeFragment : Fragment() {
     private val chatRepository = ChatRepository()
     private val notificationRepository = NotificationRepository()
 
-    private var userListener: ListenerRegistration? = null
+    private var coinListener: ListenerRegistration? = null
+    private var coinAuthListener: FirebaseAuth.AuthStateListener? = null
+    private var walletUid: String? = null
+    private var walletBalance: Long? = null
+    private var walletBalanceIsCached = false
+    private var walletUnavailable = false
+    private var walletDialog: android.app.Dialog? = null
+    private var renderWallet: (() -> Unit)? = null
     private var feedListener: ListenerRegistration? = null
+    private var highlightsDialog: android.app.Dialog? = null
+    private var renderHighlights: (() -> Unit)? = null
+    private var latestFeed: List<Post>? = null
+    private var feedLoadFailed = false
+    private val postBatchSize = 24
+    private var visiblePostLimit = postBatchSize
+    private var mayHaveOlderPosts = false
+    private var expandingFeed = false
     private var storiesListener: ListenerRegistration? = null
     private var doubtsListener: ListenerRegistration? = null
     private var duelsListener: ListenerRegistration? = null
@@ -94,6 +109,14 @@ class HomeFragment : Fragment() {
             setHasFixedSize(true)
             setItemViewCacheSize(8)
             overScrollMode = View.OVER_SCROLL_NEVER
+            addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+                override fun onScrolled(list: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                    if (dy <= 0) return
+                    val last = (list.layoutManager as? LinearLayoutManager)
+                        ?.findLastVisibleItemPosition() ?: return
+                    if (last >= 0 && last >= postAdapter.itemCount - 4) showOlderPosts()
+                }
+            })
             itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
                 supportsChangeAnimations = false
             }
@@ -103,6 +126,7 @@ class HomeFragment : Fragment() {
     private fun setupRefreshLayout() {
         binding.swipeRefreshHome.apply {
             setOnRefreshListener {
+                expandingFeed = false
                 fetchFeed()
                 postDelayed({
                     _binding?.swipeRefreshHome?.isRefreshing = false
@@ -123,31 +147,187 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun formatCompactCount(count: Int): String {
-        val safeCount = count.coerceAtMost(5000).coerceAtLeast(0)
-        return when {
-            safeCount >= 1_000 -> String.format(java.util.Locale.US, "%.1fK", safeCount / 1_000.0)
-            else -> safeCount.toString()
-        }
+    private fun setupUI() {
+        val auth = FirebaseAuth.getInstance()
+        coinAuthListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            if (_binding == null) return@AuthStateListener
+            val uid = firebaseAuth.currentUser?.uid
+            if (uid == walletUid && coinListener != null) return@AuthStateListener
+            coinListener?.remove()
+            coinListener = null
+            if (uid != walletUid) walletDialog?.dismiss()
+            walletUid = uid
+            walletBalance = null
+            walletBalanceIsCached = false
+            walletUnavailable = uid == null
+            updateWalletUi()
+            if (uid != null) {
+                coinListener = FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
+                        if (_binding == null || walletUid != uid || FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                            return@addSnapshotListener
+                        }
+                        if (error != null) {
+                            walletUnavailable = true
+                            updateWalletUi()
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+                        val cached = snapshot.metadata.isFromCache
+                        if (cached && (!snapshot.exists() || walletBalance != null)) return@addSnapshotListener
+                        val coins = if (snapshot.exists()) {
+                            (snapshot.get("uniCoins") as? Number)?.toLong()
+                                ?: if (!snapshot.contains("uniCoins")) 0L else null
+                        } else null
+                        walletBalance = coins
+                        walletBalanceIsCached = cached
+                        walletUnavailable = coins == null
+                        if (!cached && coins != null) recordConfirmedWalletBalance(uid, coins)
+                        updateWalletUi()
+                    }
+            }
+        }.also { auth.addAuthStateListener(it) }
     }
 
-    private fun setupUI() {
-        userListener?.remove()
-        userListener = userRepository.observeCurrentUser { user ->
-            _binding?.apply {
-                user?.let {
-                    tvHeaderUniCoins.text = formatCompactCount(it.uniCoins)
-                }
+    private fun formatWalletBalance(value: Long): String =
+        java.text.NumberFormat.getIntegerInstance().format(value)
+
+    private fun updateWalletUi() {
+        val binding = _binding ?: return
+        val label = walletBalance?.let(::formatWalletBalance)
+        binding.tvHeaderUniCoins.text = label ?: "—"
+        binding.cardHeaderStats.contentDescription = if (label == null) {
+            "Open UniCoins Wallet"
+        } else {
+            "Open UniCoins Wallet. Balance: $label"
+        }
+        renderWallet?.invoke()
+    }
+
+    private fun walletPrefs(): android.content.SharedPreferences? =
+        context?.getSharedPreferences("observed_unicoin_wallet", android.content.Context.MODE_PRIVATE)
+
+    private fun readWalletHistory(uid: String): org.json.JSONArray = runCatching {
+        org.json.JSONArray(walletPrefs()?.getString("history_$uid", "[]") ?: "[]")
+    }.getOrElse { org.json.JSONArray() }
+
+    private fun recordConfirmedWalletBalance(uid: String, balance: Long) {
+        val prefs = walletPrefs() ?: return
+        val key = "balance_$uid"
+        val previous = if (prefs.contains(key)) prefs.getLong(key, balance) else null
+        if (previous == balance) return
+        val editor = prefs.edit().putLong(key, balance)
+        if (previous != null) {
+            val previousHistory = readWalletHistory(uid)
+            val history = org.json.JSONArray().put(org.json.JSONObject()
+                .put("difference", balance - previous)
+                .put("balance", balance)
+                .put("observedAt", System.currentTimeMillis()))
+            for (i in 0 until minOf(previousHistory.length(), 49)) {
+                previousHistory.optJSONObject(i)?.let { history.put(it) }
+            }
+            editor.putString("history_$uid", history.toString())
+        }
+        editor.apply()
+    }
+
+    private fun showUniCoinsWallet() {
+        val ctx = context ?: return
+        if (walletDialog?.isShowing == true) return
+        val dialog = android.app.Dialog(ctx)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val padding = (20 * resources.displayMetrics.density).toInt()
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val toolbar = com.google.android.material.appbar.MaterialToolbar(ctx).apply {
+            title = "UniCoins Wallet"
+            setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+            setNavigationContentDescription("Back")
+            setNavigationOnClickListener { dialog.dismiss() }
+        }
+        root.addView(toolbar, android.widget.LinearLayout.LayoutParams(match, wrap))
+        val scroll = android.widget.ScrollView(ctx)
+        val content = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(padding, padding, padding, padding)
+        }
+        scroll.addView(content)
+        root.addView(scroll, android.widget.LinearLayout.LayoutParams(match, 0, 1f))
+
+        fun label(value: String, size: Float, heading: Boolean = false): TextView = TextView(ctx).apply {
+            text = value
+            textSize = size
+            setPadding(0, padding / 3, 0, padding / 3)
+            if (heading) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+
+        content.addView(label("Current balance", 15f, true))
+        val balance = label("—", 32f, true)
+        balance.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        content.addView(balance)
+        val state = label("", 13f)
+        content.addView(state)
+        content.addView(com.google.android.material.button.MaterialButton(ctx).apply {
+            text = "Campus Streak Rewards"
+            setOnClickListener {
+                dialog.dismiss()
+                showStreakModal()
+            }
+        })
+        content.addView(label("Balance history", 20f, true))
+        content.addView(label(
+            "Changes confirmed by Firebase while using this device. Changes between visits may appear as one entry.",
+            13f
+        ))
+        val entries = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        content.addView(entries)
+        renderWallet = {
+            val amount = walletBalance
+            balance.text = amount?.let { "${formatWalletBalance(it)} UniCoins" } ?: "—"
+            state.text = when {
+                walletUnavailable && amount != null -> "Showing the last available balance."
+                walletUnavailable -> "Balance unavailable."
+                walletBalanceIsCached -> "Saved balance. Waiting for sync."
+                amount == null -> "Loading balance…"
+                else -> ""
+            }
+            state.isVisible = state.text.isNotEmpty()
+            entries.removeAllViews()
+            val history = walletUid?.let(::readWalletHistory) ?: org.json.JSONArray()
+            if (history.length() == 0) entries.addView(label("No balance changes recorded yet.", 14f))
+            val dateFormat = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            for (i in 0 until history.length()) {
+                val entry = history.optJSONObject(i) ?: continue
+                val difference = entry.optLong("difference")
+                val signed = (if (difference > 0) "+" else "") + formatWalletBalance(difference)
+                val remaining = formatWalletBalance(entry.optLong("balance"))
+                val date = dateFormat.format(java.util.Date(entry.optLong("observedAt")))
+                entries.addView(label("$signed UniCoins · Balance $remaining\nObserved $date", 14f))
             }
         }
+        dialog.setOnDismissListener {
+            renderWallet = null
+            walletDialog = null
+        }
+        walletDialog = dialog
+        renderWallet?.invoke()
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.window?.setLayout(match, match)
     }
 
     private fun setupClickListeners() {
         binding.btnCampusClubs.setOnClickListener { navigateTo(ClubsActivity::class.java, it) }
 
+        binding.btnSparklesHighlights.contentDescription = "Campus Life Highlights"
         binding.btnSparklesHighlights.setOnClickListener {
             HapticUtils.playSelection(it)
-            showCampusDashboardSheet()
+            showCampusHighlights()
         }
 
         binding.btnLeaderboardHeader.setOnClickListener {
@@ -155,9 +335,10 @@ class HomeFragment : Fragment() {
             navigateTo(LeaderboardActivity::class.java, it)
         }
 
+        binding.cardHeaderStats.isFocusable = true
         binding.cardHeaderStats.setOnClickListener {
             HapticUtils.playSelection(it)
-            showStreakModal()
+            showUniCoinsWallet()
         }
 
         binding.btnEyeComfort.setOnClickListener {
@@ -202,6 +383,59 @@ class HomeFragment : Fragment() {
             true
         }
         popup.show()
+    }
+
+    private fun showCampusHighlights() {
+        val ctx = context ?: return
+        if (highlightsDialog?.isShowing == true) return
+        val dialog = android.app.Dialog(ctx)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val root = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val toolbar = com.google.android.material.appbar.MaterialToolbar(ctx).apply {
+            title = "Campus Life Highlights"
+            setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+            setNavigationContentDescription("Back")
+            setNavigationOnClickListener { dialog.dismiss() }
+        }
+        val state = TextView(ctx).apply {
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val adapter = PostAdapter()
+        val list = androidx.recyclerview.widget.RecyclerView(ctx).apply {
+            layoutManager = LinearLayoutManager(ctx)
+            this.adapter = adapter
+        }
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        root.addView(toolbar, android.widget.LinearLayout.LayoutParams(match, wrap))
+        root.addView(state, android.widget.LinearLayout.LayoutParams(match, wrap))
+        root.addView(list, android.widget.LinearLayout.LayoutParams(match, 0, 1f))
+
+        renderHighlights = {
+            val posts = latestFeed
+            val highlights = posts.orEmpty().take(12)
+            adapter.submitList(highlights)
+            state.isVisible = highlights.isEmpty()
+            state.text = when {
+                feedLoadFailed -> "Could not load highlights. Refresh Home and try again."
+                posts == null -> "Loading campus highlights…"
+                else -> "No campus highlights yet."
+            }
+        }
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            list.adapter = null
+            renderHighlights = null
+            highlightsDialog = null
+        }
+        highlightsDialog = dialog
+        renderHighlights?.invoke()
+        dialog.show()
+        dialog.window?.setLayout(match, match)
     }
 
     private fun showCampusDashboardSheet() {
@@ -382,32 +616,70 @@ class HomeFragment : Fragment() {
         startActivity(Intent(context, clazz))
     }
 
-    private fun fetchFeed() {
+    private fun showOlderPosts() {
+        if (!mayHaveOlderPosts || expandingFeed || _binding == null) return
+        expandingFeed = true
+        fetchFeed(visiblePostLimit + postBatchSize)
+    }
+
+    private fun fetchFeed(limit: Int = visiblePostLimit) {
+        val extending = limit > visiblePostLimit
         feedListener?.remove()
-        feedListener = liveFeedRepository.observeCampusPulse(onError = {
+        feedListener = liveFeedRepository.observeHomePage(limit, onError = {
+            expandingFeed = false
+            feedLoadFailed = true
+            renderHighlights?.invoke()
             _binding?.let { binding ->
                 binding.swipeRefreshHome.isRefreshing = false
-                binding.tvFeedState.text = "Could not refresh campus feed. Pull down to retry."
+                binding.tvFeedState.text = if (extending) "Could not load older posts. Tap to retry."
+                    else "Could not refresh campus feed. Pull down to retry."
                 binding.tvFeedState.isVisible = true
+                binding.tvFeedState.setOnClickListener(if (extending) View.OnClickListener { showOlderPosts() } else null)
             }
-        }) { posts ->
-            _binding?.let { binding ->
+        }) { posts, mayHaveOlder, fromCache ->
+            val binding = _binding ?: return@observeHomePage
+            // A sparse cache must not hide already displayed posts or end pagination.
+            if (fromCache && posts.size < latestFeed.orEmpty().size) return@observeHomePage
+            if (!fromCache) {
+                visiblePostLimit = limit
+                mayHaveOlderPosts = mayHaveOlder
+                expandingFeed = false
                 binding.swipeRefreshHome.isRefreshing = false
-                binding.tvFeedState.text = "No campus posts yet. Be the first to share an update."
-                binding.tvFeedState.isVisible = posts.isEmpty()
-                binding.rvActivityFeed.visibility = View.VISIBLE
-                postAdapter.submitList(posts) {
-                    try { binding.rvActivityFeed.requestLayout() } catch (_: Exception) {}
-                }
             }
+            latestFeed = posts
+            feedLoadFailed = false
+            renderHighlights?.invoke()
+            val canLookFurther = posts.isEmpty() && mayHaveOlderPosts
+            binding.tvFeedState.text = when {
+                expandingFeed -> "Loading older posts…"
+                canLookFurther -> "No posts in this batch. Tap to check older posts."
+                posts.isEmpty() && fromCache -> "Loading campus posts…"
+                else -> "No campus posts yet. Be the first to share an update."
+            }
+            binding.tvFeedState.isVisible = posts.isEmpty()
+            binding.tvFeedState.setOnClickListener(if (canLookFurther) View.OnClickListener { showOlderPosts() } else null)
+            binding.rvActivityFeed.visibility = View.VISIBLE
+            postAdapter.submitList(posts)
         }
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
-        userListener?.remove()
+        coinAuthListener?.let { FirebaseAuth.getInstance().removeAuthStateListener(it) }
+        coinAuthListener = null
+        coinListener?.remove()
+        coinListener = null
+        walletDialog?.dismiss()
+        walletUid = null
+        walletBalance = null
         feedListener?.remove()
         notificationListener?.remove()
+        highlightsDialog?.dismiss()
+        latestFeed = null
+        feedLoadFailed = false
+        visiblePostLimit = postBatchSize
+        mayHaveOlderPosts = false
+        expandingFeed = false
         _binding = null
     }
 }

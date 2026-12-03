@@ -6,13 +6,6 @@
     android:layout_height="match_parent"
     android:background="?attr/appBackgroundColor">
 
-    <com.example.unilink.utils.AuraParticlesView
-        android:id="@+id/auraParticles"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:alpha="0.4"
-        android:visibility="visible" />
-
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
@@ -20,7 +13,7 @@
         app:layout_constraintTop_toTopOf="parent"
         app:navigationIcon="?attr/homeAsUpIndicator"
         app:navigationIconTint="?attr/textPrimaryColor"
-        app:title="Campus Leaderboard 🏆"
+        app:title="Campus Leaderboard"
         app:titleTextColor="?attr/textPrimaryColor" />
 
     <!-- Filter Chips Row -->
@@ -37,6 +30,7 @@
             android:id="@+id/chipGroupFilter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            app:selectionRequired="true"
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
@@ -73,13 +67,14 @@
     <LinearLayout
         android:id="@+id/podiumLayout"
         android:layout_width="match_parent"
-        android:layout_height="295dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:gravity="bottom"
+        android:visibility="gone"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="8dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="12dp"
         app:layout_constraintTop_toBottomOf="@id/llFilterChips">
 
         <!-- Rank 2 (Left - Silver) -->
@@ -99,15 +94,24 @@
                 android:text="🥈"
                 android:textSize="20sp" />
 
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/ivRank2"
-                android:layout_width="60dp"
-                android:layout_height="60dp"
-                android:scaleType="centerCrop"
-                android:src="@drawable/ic_profile_placeholder"
-                app:shapeAppearanceOverlay="@style/CircleImage"
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                app:cardBackgroundColor="?attr/cardBackgroundColor"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="0dp"
                 app:strokeColor="#C0C0C0"
-                app:strokeWidth="2dp" />
+                app:strokeWidth="2dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/ivRank2"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_profile_placeholder" />
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
                 android:id="@+id/tvName2"
@@ -132,7 +136,7 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="72dp"
-                android:layout_height="80dp"
+                android:layout_height="45dp"
                 android:layout_marginTop="4dp"
                 app:cardBackgroundColor="@android:color/transparent"
                 app:cardCornerRadius="12dp"
@@ -169,15 +173,24 @@
                 android:text="👑"
                 android:textSize="26sp" />
 
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/ivRank1"
-                android:layout_width="76dp"
-                android:layout_height="76dp"
-                android:scaleType="centerCrop"
-                android:src="@drawable/ic_profile_placeholder"
-                app:shapeAppearanceOverlay="@style/CircleImage"
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="92dp"
+                android:layout_height="92dp"
+                app:cardBackgroundColor="?attr/cardBackgroundColor"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="0dp"
                 app:strokeColor="#FFD700"
-                app:strokeWidth="3dp" />
+                app:strokeWidth="2dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/ivRank1"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_profile_placeholder" />
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
                 android:id="@+id/tvName1"
@@ -202,7 +215,7 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="88dp"
-                android:layout_height="110dp"
+                android:layout_height="62dp"
                 android:layout_marginTop="4dp"
                 app:cardBackgroundColor="@android:color/transparent"
                 app:cardCornerRadius="16dp"
@@ -238,15 +251,24 @@
                 android:text="🥉"
                 android:textSize="20sp" />
 
-            <com.google.android.material.imageview.ShapeableImageView
-                android:id="@+id/ivRank3"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
-                android:scaleType="centerCrop"
-                android:src="@drawable/ic_profile_placeholder"
-                app:shapeAppearanceOverlay="@style/CircleImage"
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                app:cardBackgroundColor="?attr/cardBackgroundColor"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="0dp"
                 app:strokeColor="#CD7F32"
-                app:strokeWidth="2dp" />
+                app:strokeWidth="2dp">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/ivRank3"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_profile_placeholder" />
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
                 android:id="@+id/tvName3"
@@ -271,7 +293,7 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="72dp"
-                android:layout_height="65dp"
+                android:layout_height="36dp"
                 android:layout_marginTop="4dp"
                 app:cardBackgroundColor="@android:color/transparent"
                 app:cardCornerRadius="12dp"
@@ -298,19 +320,20 @@
         android:layout_height="0dp"
         android:clipToPadding="false"
         android:paddingHorizontal="16dp"
-        android:paddingBottom="120dp"
-        app:layout_constraintBottom_toBottomOf="parent"
+        android:paddingBottom="12dp"
+        app:layout_constraintBottom_toTopOf="@id/cardMyRank"
         app:layout_constraintTop_toBottomOf="@id/podiumLayout" />
 
     <TextView
         android:id="@+id/tvEmptyLeaderboard"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Computing campus rankings..."
+        android:text="Loading campus rankings…"
         android:textColor="?attr/textSecondaryColor"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:visibility="gone"
+        android:accessibilityLiveRegion="polite"
+        android:visibility="visible"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -319,6 +342,7 @@
     <!-- Pinned Personal Rank Floating Card -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardMyRank"
+        android:visibility="gone"
         style="@style/GlassCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
