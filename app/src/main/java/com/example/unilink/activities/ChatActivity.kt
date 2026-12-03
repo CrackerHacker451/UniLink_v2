@@ -496,7 +496,7 @@ class ChatActivity : AppCompatActivity() {
         val actions = mutableListOf("Copy", "Forward", "Reply")
         val ownId = auth.currentUser?.uid
         val question = visibleChatMessages.firstOrNull {
-            it.messageId == msg.replyToId && it.senderId == ownId && it.type == "doubt"
+            it.messageId == msg.replyToId && it.senderId == ownId && it.type == "doubt" && it.helpfulEligible
         }
         if (!isProjectSync && ownId != null && question != null && msg.type == "text" && msg.senderId != ownId) {
             actions.add("Mark Helpful")
