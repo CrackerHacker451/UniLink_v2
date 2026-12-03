@@ -451,7 +451,8 @@ class ChatActivity : AppCompatActivity() {
             onMessageClick = { msg, _ -> showMessageActions(msg) },
             onMessageDoubleTap = { msg -> chatRepository.toggleReaction(chatId!!, msg.messageId, "❤️") },
             onPollVote = { _, _ -> },
-            onDuelAccept = { msg -> acceptDuelChallenge(msg) }
+            onDuelAccept = { msg -> acceptDuelChallenge(msg) },
+            onDoubtReply = { msg -> enterReplyMode(msg) }
         )
         binding.rvMessages.layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
@@ -489,8 +490,17 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    private var visibleChatMessages = emptyList<ChatMessage>()
+
     private fun showMessageActions(msg: ChatMessage) {
-        val actions = mutableListOf("Copy", "Forward")
+        val actions = mutableListOf("Copy", "Forward", "Reply")
+        val ownId = auth.currentUser?.uid
+        val question = visibleChatMessages.firstOrNull {
+            it.messageId == msg.replyToId && it.senderId == ownId && it.type == "doubt"
+        }
+        if (!isProjectSync && ownId != null && question != null && msg.type == "text" && msg.senderId != ownId) {
+            actions.add("Mark Helpful")
+        }
         if (msg.senderId == auth.currentUser?.uid) {
             actions.add("Edit")
             actions.add("Delete")
@@ -508,6 +518,14 @@ class ChatActivity : AppCompatActivity() {
                         Toast.makeText(this, "Message copied", Toast.LENGTH_SHORT).show()
                     }
                     "Forward" -> showForwardDialog(msg)
+                    "Reply" -> enterReplyMode(msg)
+                    "Mark Helpful" -> {
+                        val id = chatId ?: return@setAdapter
+                        val questionId = question?.messageId ?: return@setAdapter
+                        chatRepository.markHelpfulAnswer(id, questionId, msg.messageId) { _, feedback ->
+                            if (!isFinishing && !isDestroyed) Toast.makeText(this, feedback, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     "Edit" -> enterEditMode(msg)
                     "Delete" -> {
                         chatId?.let { id ->
@@ -697,24 +715,27 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun showDoubtDialog() {
+        if (isProjectSync) {
+            Toast.makeText(this, "Helpful Answer rewards are available in regular chats.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val dialogView = layoutInflater.inflate(R.layout.dialog_token_transfer, null)
         val etQuestion = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etTokenAmount)
         val etReward = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etTokenNote)
 
         etQuestion.hint = "Enter doubt question..."
-        etReward.hint = "UniCoins Reward Bounty (e.g. 15)"
+        (etReward.parent?.parent as? View)?.visibility = View.GONE
 
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Ask Academic Doubt 🧠")
             .setView(dialogView)
             .setPositiveButton("Post Doubt 🚀") { _, _ ->
                 val question = etQuestion.text.toString().trim()
-                val reward = etReward.text.toString().toIntOrNull() ?: 15
                 if (question.isNotEmpty()) {
                     val cid = chatId ?: return@setPositiveButton
                     val rid = receiverId ?: ""
-                    chatRepository.sendDoubtMessage(cid, question, reward, currentUsername, isGroup, rid) { success ->
-                        if (success) Toast.makeText(this, "Doubt posted! UniAI is solving... 🧠", Toast.LENGTH_SHORT).show()
+                    chatRepository.sendDoubtMessage(cid, question, currentUsername, isGroup, rid) { success ->
+                        Toast.makeText(this, if (success) "Question posted. A helpful reply can earn 5 UniCoins." else "Could not post question.", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -807,6 +828,7 @@ class ChatActivity : AppCompatActivity() {
         chatId?.let { id ->
             messageListener = chatRepository.listenForMessages(id, isProjectSync) { messages ->
                 if (_binding == null) return@listenForMessages
+                visibleChatMessages = messages
                 adapter.updateMessages(messages) {
                     if (messages.isNotEmpty()) {
                         binding.rvMessages.post {
