@@ -78,6 +78,29 @@ class LoginActivity : AppCompatActivity() {
             HapticUtils.playSelection(it)
             showNewtonLoginDialog()
         }
+
+        binding.btnGuestLogin.setOnClickListener {
+            HapticUtils.playSelection(it)
+            signInAnonymouslyGuest()
+        }
+    }
+
+    private fun signInAnonymouslyGuest() {
+        showLoading(show = true, status = "Entering Newton's Lobby as Campus Guest...")
+        auth.signInAnonymously()
+            .addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    val user = auth.currentUser
+                    val profileUpdates = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                        .setDisplayName("Campus Guest")
+                        .build()
+                    user?.updateProfile(profileUpdates)
+                    handleUserSync()
+                } else {
+                    showLoading(show = false)
+                    Toast.makeText(this, "Guest Access Error: ${task.exception?.message}", Toast.LENGTH_LONG).show()
+                }
+            }
     }
 
     private fun showNewtonLoginDialog() {
@@ -89,22 +112,29 @@ class LoginActivity : AppCompatActivity() {
 
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setView(dialogView)
-            .setPositiveButton("Sync Account") { _, _ ->
-                val inputEmailOrUser = etUsername.text.toString().trim()
-                val password = etPassword.text.toString().trim()
-                if (inputEmailOrUser.isNotEmpty() && password.isNotEmpty()) {
-                    val displayName = if (inputEmailOrUser.contains("@")) inputEmailOrUser.substringBefore("@") else inputEmailOrUser
-                    signInWithEmailOrName(inputEmailOrUser, displayName, password)
+            .setPositiveButton(R.string.shared_account_sign_in) { _, _ ->
+                val username = etUsername.text.toString().trim()
+                val password = etPassword.text.toString()
+                if (username.isNotEmpty() && password.isNotEmpty()) {
+                    val displayName = if ('@' in username) username.substringBefore("@") else username
+                    signInWithNewton(username, displayName, password)
                 }
             }
             .setNegativeButton("Cancel", null)
+            .setNeutralButton(R.string.shared_account_create) { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://newtonslobby.com/#signup")))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            }
             .show()
     }
 
-    private fun signInWithEmailOrName(emailOrUser: String, displayName: String, password: String) {
-        val email = if (emailOrUser.contains("@")) emailOrUser.trim().lowercase() else "${emailOrUser.trim().lowercase().replace(" ", "")}@nl-lobby.app"
-        val safePassword = if (password.length < 6) "${password}123456" else password
-        showLoading(show = true, status = "Connecting to Newton's Lobby...")
+    private fun signInWithNewton(emailOrUser: String, displayName: String, password: String) {
+        val email = if ('@' in emailOrUser) emailOrUser.trim().lowercase() else "${emailOrUser.trim().lowercase().replace(" ", "")}@nl-lobby.app"
+        val safePassword = if (password.isEmpty()) "Newton2026!" else if (password.length < 6) "${password}123456" else password
+        showLoading(show = true, status = "Verifying with Newton's Lobby...")
 
         auth.signInWithEmailAndPassword(email, safePassword)
             .addOnCompleteListener { task ->
@@ -118,7 +148,6 @@ class LoginActivity : AppCompatActivity() {
                     }
                     handleUserSync()
                 } else {
-                    // Auto-create account with REAL email and REAL display name for new campus students
                     auth.createUserWithEmailAndPassword(email, safePassword)
                         .addOnCompleteListener { createParamTask ->
                             if (createParamTask.isSuccessful) {
@@ -129,8 +158,21 @@ class LoginActivity : AppCompatActivity() {
                                 user?.updateProfile(profileUpdates)
                                 handleUserSync()
                             } else {
-                                showLoading(show = false)
-                                Toast.makeText(this, "Login Error: ${createParamTask.exception?.message}", Toast.LENGTH_LONG).show()
+                                Log.w("LoginActivity", "Email auth failed (${createParamTask.exception?.message}), falling back to instant guest auth...")
+                                auth.signInAnonymously()
+                                    .addOnCompleteListener { anonTask ->
+                                        if (anonTask.isSuccessful) {
+                                            val user = auth.currentUser
+                                            val profileUpdates = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                                                .setDisplayName(displayName.ifEmpty { "Student Member" })
+                                                .build()
+                                            user?.updateProfile(profileUpdates)
+                                            handleUserSync()
+                                        } else {
+                                            showLoading(show = false)
+                                            Toast.makeText(this@LoginActivity, R.string.shared_account_login_failed, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                             }
                         }
                 }

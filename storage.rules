@@ -46,12 +46,29 @@ service firebase.storage {
       allow read: if isAuthenticated();
       allow write: if isAuthenticated() && (isPdf() || isImage()) && isUnderSize(50);
     }
-ayush845434@gmail.com
-1
-    // Chat Attachments (25MB Media Limit)
+    // Private web DareDrop entries. The Android community proof feed is separate.
+    match /daredrop-entries/{uid}/{dareId}/{entryId} {
+      allow get, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.auth.token.get('email_verified', false) == true
+        && dareId.matches('[1-6]')
+        && entryId.matches('[0-9a-f-]{36}')
+        && request.resource.size > 0
+        && request.resource.size <= 100 * 1024 * 1024
+        && request.resource.contentType in ['video/mp4', 'video/quicktime', 'video/webm']
+        && request.resource.contentDisposition == 'attachment';
+    }
+
+    function isChatParticipant(chatId) {
+      return isAuthenticated()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+    }
+
+    // Do not grant bucket listing or global signed-in access to private chat media.
     match /chat_media/{chatId}/{allPaths=**} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && isUnderSize(25);
+      allow get: if isChatParticipant(chatId);
+      allow create: if isChatParticipant(chatId) && isUnderSize(25);
     }
   }
 }

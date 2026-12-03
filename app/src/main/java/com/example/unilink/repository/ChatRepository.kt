@@ -333,7 +333,9 @@ class ChatRepository {
         onComplete: (Boolean) -> Unit
     ) {
         val currentUserId = auth.currentUser?.uid ?: return onComplete(false)
-        val encryptedText = EncryptionUtils.encrypt(text, chatId)
+        val encryptedText = EncryptionUtils.encrypt(text, chatId) ?: return onComplete(false)
+        val encryptedReply = if (replyToText == null) null
+            else EncryptionUtils.encrypt(replyToText, chatId) ?: return onComplete(false)
 
         val receiverUid = if (!isGroup) {
             if (finalReceiverId.isNotEmpty()) finalReceiverId
@@ -353,7 +355,7 @@ class ChatRepository {
             "timestamp" to FieldValue.serverTimestamp(),
             "status" to "sent",
             "replyToId" to replyToId,
-            "replyToText" to replyToText
+            "replyToText" to encryptedReply
         )
 
         val chatRoomUpdate = hashMapOf<String, Any>(
@@ -385,14 +387,14 @@ class ChatRepository {
                     val unreadUpdates = mutableMapOf<String, Any>()
                     participants.forEach { pUid ->
                         if (pUid != currentUserId) {
-                            NotificationRepository().sendNotification(pUid, "chat", "$groupName: $senderUsername", text, chatId)
+                            NotificationRepository().sendNotification(pUid, "chat", "$groupName: $senderUsername", "New chat message", chatId)
                             unreadUpdates["unreadCounts.$pUid"] = FieldValue.increment(1)
                         }
                     }
                     if (unreadUpdates.isNotEmpty()) db.collection("chats").document(chatId).update(unreadUpdates)
                 }
             } else if (receiverUid.isNotEmpty()) {
-                NotificationRepository().sendNotification(receiverUid, "chat", "New Message from $senderUsername", text, chatId)
+                NotificationRepository().sendNotification(receiverUid, "chat", "New Message from $senderUsername", "New chat message", chatId)
             }
         }.addOnFailureListener { onComplete(false) }
     }
@@ -482,7 +484,7 @@ class ChatRepository {
     }
 
     fun editMessage(chatId: String, messageId: String, newText: String, isGroup: Boolean = false, onComplete: (Boolean) -> Unit) {
-        val encryptedText = EncryptionUtils.encrypt(newText, chatId)
+        val encryptedText = EncryptionUtils.encrypt(newText, chatId) ?: return onComplete(false)
         val docRef = db.collection("chats").document(chatId).collection("messages").document(messageId)
         
         docRef.update(

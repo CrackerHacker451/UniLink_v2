@@ -23,8 +23,8 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="com.example.unilink" />
-                  <option name="mobileSdkAppId" value="1:326237133092:android:9aea4cc084e6ce212efbb1" />
+                  <option name="appId" value="com.Newtons_Lobby.myapp" />
+                  <option name="mobileSdkAppId" value="1:326237133092:android:dd7fe1ff99a0a5252efbb1" />
                   <option name="projectId" value="uni-link-b7f2c" />
                   <option name="projectNumber" value="326237133092" />
                 </ConnectionSetting>
