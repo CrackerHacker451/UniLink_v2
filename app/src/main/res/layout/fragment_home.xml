@@ -44,26 +44,6 @@
                     app:layout_constraintTop_toTopOf="parent"
                     app:layout_constraintBottom_toBottomOf="parent">
 
-                    <!-- Sparkles Highlights Button -->
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/btnSparklesHighlights"
-                        android:layout_width="42dp"
-                        android:layout_height="42dp"
-                        android:layout_marginEnd="8dp"
-                        app:cardBackgroundColor="?attr/cardBackgroundColor"
-                        app:cardCornerRadius="21dp"
-                        app:cardElevation="2dp"
-                        app:strokeColor="?attr/borderStrokeColor"
-                        app:strokeWidth="1.2dp">
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:gravity="center"
-                            android:text="✨"
-                            android:textColor="#38BDF8"
-                            android:textSize="18sp" />
-                    </com.google.android.material.card.MaterialCardView>
-
                     <!-- Leaderboard Trophy Button -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/btnLeaderboardHeader"

@@ -62,8 +62,6 @@ class HomeFragment : Fragment() {
     private var walletDialog: android.app.Dialog? = null
     private var renderWallet: (() -> Unit)? = null
     private var feedListener: ListenerRegistration? = null
-    private var highlightsDialog: android.app.Dialog? = null
-    private var renderHighlights: (() -> Unit)? = null
     private var latestFeed: List<Post>? = null
     private var feedLoadFailed = false
     private val postBatchSize = 24
@@ -324,12 +322,6 @@ class HomeFragment : Fragment() {
     private fun setupClickListeners() {
         binding.btnCampusClubs.setOnClickListener { navigateTo(ClubsActivity::class.java, it) }
 
-        binding.btnSparklesHighlights.contentDescription = "Campus Life Highlights"
-        binding.btnSparklesHighlights.setOnClickListener {
-            HapticUtils.playSelection(it)
-            showCampusHighlights()
-        }
-
         binding.btnLeaderboardHeader.setOnClickListener {
             HapticUtils.playSelection(it)
             navigateTo(LeaderboardActivity::class.java, it)
@@ -385,58 +377,7 @@ class HomeFragment : Fragment() {
         popup.show()
     }
 
-    private fun showCampusHighlights() {
-        val ctx = context ?: return
-        if (highlightsDialog?.isShowing == true) return
-        val dialog = android.app.Dialog(ctx)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
-        val root = android.widget.LinearLayout(ctx).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-        }
-        val toolbar = com.google.android.material.appbar.MaterialToolbar(ctx).apply {
-            title = "Campus Life Highlights"
-            setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
-            setNavigationContentDescription("Back")
-            setNavigationOnClickListener { dialog.dismiss() }
-        }
-        val state = TextView(ctx).apply {
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad, pad, pad)
-        }
-        val adapter = PostAdapter()
-        val list = androidx.recyclerview.widget.RecyclerView(ctx).apply {
-            layoutManager = LinearLayoutManager(ctx)
-            this.adapter = adapter
-        }
-        val match = ViewGroup.LayoutParams.MATCH_PARENT
-        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        root.addView(toolbar, android.widget.LinearLayout.LayoutParams(match, wrap))
-        root.addView(state, android.widget.LinearLayout.LayoutParams(match, wrap))
-        root.addView(list, android.widget.LinearLayout.LayoutParams(match, 0, 1f))
-
-        renderHighlights = {
-            val posts = latestFeed
-            val highlights = posts.orEmpty().take(12)
-            adapter.submitList(highlights)
-            state.isVisible = highlights.isEmpty()
-            state.text = when {
-                feedLoadFailed -> "Could not load highlights. Refresh Home and try again."
-                posts == null -> "Loading campus highlights…"
-                else -> "No campus highlights yet."
-            }
-        }
-        dialog.setContentView(root)
-        dialog.setOnDismissListener {
-            list.adapter = null
-            renderHighlights = null
-            highlightsDialog = null
-        }
-        highlightsDialog = dialog
-        renderHighlights?.invoke()
-        dialog.show()
-        dialog.window?.setLayout(match, match)
-    }
 
     private fun showCampusDashboardSheet() {
         val ctx = context ?: return
@@ -628,7 +569,6 @@ class HomeFragment : Fragment() {
         feedListener = liveFeedRepository.observeHomePage(limit, onError = {
             expandingFeed = false
             feedLoadFailed = true
-            renderHighlights?.invoke()
             _binding?.let { binding ->
                 binding.swipeRefreshHome.isRefreshing = false
                 binding.tvFeedState.text = if (extending) "Could not load older posts. Tap to retry."
@@ -648,7 +588,6 @@ class HomeFragment : Fragment() {
             }
             latestFeed = posts
             feedLoadFailed = false
-            renderHighlights?.invoke()
             val canLookFurther = posts.isEmpty() && mayHaveOlderPosts
             binding.tvFeedState.text = when {
                 expandingFeed -> "Loading older posts…"
@@ -674,7 +613,6 @@ class HomeFragment : Fragment() {
         walletBalance = null
         feedListener?.remove()
         notificationListener?.remove()
-        highlightsDialog?.dismiss()
         latestFeed = null
         feedLoadFailed = false
         visiblePostLimit = postBatchSize
