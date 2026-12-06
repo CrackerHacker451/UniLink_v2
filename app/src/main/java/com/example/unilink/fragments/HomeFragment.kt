@@ -234,72 +234,133 @@ class HomeFragment : Fragment() {
     private fun showUniCoinsWallet() {
         val ctx = context ?: return
         if (walletDialog?.isShowing == true) return
-        val dialog = android.app.Dialog(ctx)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        // All views use the activity's selected UniLink theme, not the dialog's defaults.
+        val dialog = android.app.Dialog(ctx, android.R.style.Theme_Material_NoActionBar)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        val padding = (20 * resources.displayMetrics.density).toInt()
-        val root = android.widget.LinearLayout(ctx).apply {
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+        fun themeColor(attr: Int): Int {
+            val value = android.util.TypedValue()
+            check(ctx.theme.resolveAttribute(attr, value, true)) { "Missing wallet theme attribute: $attr" }
+            return if (value.resourceId != 0) androidx.core.content.ContextCompat.getColor(ctx, value.resourceId)
+            else value.data
+        }
+
+        val backgroundColor = themeColor(R.attr.appBackgroundColor)
+        val surfaceColor = themeColor(R.attr.cardBackgroundColor)
+        val primaryText = themeColor(R.attr.textPrimaryColor)
+        val secondaryText = themeColor(R.attr.textSecondaryColor)
+        val accent = themeColor(R.attr.accentColor)
+        val border = themeColor(R.attr.borderStrokeColor)
+        val accessibleAccent = if (androidx.core.graphics.ColorUtils.calculateContrast(accent, surfaceColor) >= 4.5) accent else primaryText
+        val buttonText = if (androidx.core.graphics.ColorUtils.calculateContrast(Color.BLACK, accent) >= 4.5) Color.BLACK else Color.WHITE
+
+        fun panel(radius: Int = 16): android.graphics.drawable.GradientDrawable =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(surfaceColor)
+                cornerRadius = dp(radius).toFloat()
+                setStroke(dp(1), border)
+            }
+
+        fun column(): android.widget.LinearLayout = android.widget.LinearLayout(ctx).apply {
             orientation = android.widget.LinearLayout.VERTICAL
         }
+
+        fun label(value: String, size: Float, color: Int = primaryText, heading: Boolean = false): TextView =
+            TextView(ctx).apply {
+                text = value
+                textSize = size
+                setTextColor(color)
+                if (heading) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+
+        fun android.widget.LinearLayout.addBlock(child: View, marginTop: Int = 0) {
+            addView(child, android.widget.LinearLayout.LayoutParams(match, wrap).apply {
+                topMargin = dp(marginTop)
+            })
+        }
+
+        val root = column().apply { setBackgroundColor(backgroundColor) }
         val toolbar = com.google.android.material.appbar.MaterialToolbar(ctx).apply {
             title = "UniCoins Wallet"
+            setTitleTextColor(primaryText)
+            setBackgroundColor(surfaceColor)
+            minimumHeight = dp(56)
             setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
-            setNavigationContentDescription("Back")
+            navigationIcon?.mutate()?.setTint(primaryText)
+            setNavigationContentDescription("Back to Home")
             setNavigationOnClickListener { dialog.dismiss() }
         }
-        root.addView(toolbar, android.widget.LinearLayout.LayoutParams(match, wrap))
-        val scroll = android.widget.ScrollView(ctx)
-        val content = android.widget.LinearLayout(ctx).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(padding, padding, padding, padding)
+        root.addBlock(toolbar)
+        root.addView(View(ctx).apply { setBackgroundColor(border) },
+            android.widget.LinearLayout.LayoutParams(match, dp(1)))
+        val scroll = android.widget.ScrollView(ctx).apply {
+            isFillViewport = true
+            clipToPadding = false
         }
-        scroll.addView(content)
+        val content = column().apply { setPadding(dp(16), dp(20), dp(16), dp(24)) }
+        scroll.addView(content, android.widget.FrameLayout.LayoutParams(match, wrap))
         root.addView(scroll, android.widget.LinearLayout.LayoutParams(match, 0, 1f))
 
-        fun label(value: String, size: Float, heading: Boolean = false): TextView = TextView(ctx).apply {
-            text = value
-            textSize = size
-            setPadding(0, padding / 3, 0, padding / 3)
-            if (heading) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        val balanceCard = column().apply {
+            background = panel(20)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
         }
+        balanceCard.addBlock(label("CURRENT BALANCE", 12f, secondaryText, true).apply { letterSpacing = 0.08f })
+        val balance = label("—", 36f, accessibleAccent, true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        balanceCard.addBlock(balance, 8)
+        balanceCard.addBlock(label("UniCoins", 15f, secondaryText, true), 2)
+        val state = label("", 13f, secondaryText).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        balanceCard.addBlock(state, 12)
+        content.addBlock(balanceCard)
 
-        content.addView(label("Current balance", 15f, true))
-        val balance = label("—", 32f, true)
-        balance.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        content.addView(balance)
-        val state = label("", 13f)
-        content.addView(state)
-        content.addView(com.google.android.material.button.MaterialButton(ctx).apply {
-            text = "Campus Streak Rewards"
+        val rewards = com.google.android.material.button.MaterialButton(ctx).apply {
+            text = "Campus streak rewards"
+            isAllCaps = false
+            textSize = 15f
+            minHeight = dp(52)
+            cornerRadius = dp(12)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
+            setTextColor(buttonText)
             setOnClickListener {
+                HapticUtils.playSelection(it)
                 dialog.dismiss()
                 showStreakModal()
             }
-        })
-        content.addView(label("Balance history", 20f, true))
-        content.addView(label(
-            "Changes confirmed by Firebase while using this device. Changes between visits may appear as one entry.",
-            13f
-        ))
-        val entries = android.widget.LinearLayout(ctx).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
         }
-        content.addView(entries)
+        content.addBlock(rewards, 14)
+        content.addBlock(label("Balance activity", 20f, primaryText, true), 28)
+        content.addBlock(label(
+            "Confirmed balance changes observed on this device. Changes between visits may be grouped together.",
+            13f, secondaryText
+        ), 6)
+        val entries = column()
+        content.addBlock(entries, 12)
+
         renderWallet = {
             val amount = walletBalance
-            balance.text = amount?.let { "${formatWalletBalance(it)} UniCoins" } ?: "—"
+            balance.text = amount?.let(::formatWalletBalance) ?: "—"
             state.text = when {
-                walletUnavailable && amount != null -> "Showing the last available balance."
-                walletUnavailable -> "Balance unavailable."
-                walletBalanceIsCached -> "Saved balance. Waiting for sync."
+                walletUnavailable && amount != null -> "Showing the last available balance"
+                walletUnavailable -> "Balance unavailable"
+                walletBalanceIsCached -> "Saved balance · waiting for sync"
                 amount == null -> "Loading balance…"
-                else -> ""
+                else -> "Synced with Firebase"
             }
-            state.isVisible = state.text.isNotEmpty()
             entries.removeAllViews()
             val history = walletUid?.let(::readWalletHistory) ?: org.json.JSONArray()
-            if (history.length() == 0) entries.addView(label("No balance changes recorded yet.", 14f))
+            if (history.length() == 0) {
+                entries.addBlock(column().apply {
+                    background = panel()
+                    setPadding(dp(16), dp(18), dp(16), dp(18))
+                    addBlock(label("No recorded activity", 15f, primaryText, true))
+                    addBlock(label("Confirmed balance changes will appear here.", 13f, secondaryText), 4)
+                })
+            }
             val dateFormat = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
             for (i in 0 until history.length()) {
                 val entry = history.optJSONObject(i) ?: continue
@@ -307,9 +368,18 @@ class HomeFragment : Fragment() {
                 val signed = (if (difference > 0) "+" else "") + formatWalletBalance(difference)
                 val remaining = formatWalletBalance(entry.optLong("balance"))
                 val date = dateFormat.format(java.util.Date(entry.optLong("observedAt")))
-                entries.addView(label("$signed UniCoins · Balance $remaining\nObserved $date", 14f))
+                val row = column().apply {
+                    background = panel()
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    addBlock(label(if (difference > 0) "Balance increased" else "Balance decreased", 14f, primaryText, true))
+                    addBlock(label("$signed UniCoins", 21f, if (difference > 0) accessibleAccent else primaryText, true), 4)
+                    addBlock(label("Balance $remaining", 13f, secondaryText), 5)
+                    addBlock(label("Observed $date", 12f, secondaryText), 3)
+                }
+                entries.addBlock(row, if (entries.childCount == 0) 0 else 8)
             }
         }
+
         dialog.setOnDismissListener {
             renderWallet = null
             walletDialog = null
@@ -318,7 +388,23 @@ class HomeFragment : Fragment() {
         renderWallet?.invoke()
         dialog.setContentView(root)
         dialog.show()
-        dialog.window?.setLayout(match, match)
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(backgroundColor))
+            window.setLayout(match, match)
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            val controller = androidx.core.view.WindowInsetsControllerCompat(window, root)
+            val lightBars = androidx.core.graphics.ColorUtils.calculateLuminance(backgroundColor) > 0.5
+            controller.isAppearanceLightStatusBars = lightBars
+            controller.isAppearanceLightNavigationBars = lightBars
+            ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+                val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                insets
+            }
+            ViewCompat.requestApplyInsets(root)
+        }
     }
 
     private fun setupClickListeners() {
