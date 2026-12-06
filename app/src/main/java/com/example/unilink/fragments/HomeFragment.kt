@@ -174,7 +174,14 @@ class HomeFragment : Fragment() {
                         }
                         if (snapshot == null || snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
                         val cached = snapshot.metadata.isFromCache
-                        if (cached && (!snapshot.exists() || walletBalance != null)) return@addSnapshotListener
+                        if (cached && (!snapshot.exists() || walletBalance != null)) {
+                            // Preserve the last known balance, but do not present it as live while offline.
+                            if (walletBalance != null) {
+                                walletBalanceIsCached = true
+                                updateWalletUi()
+                            }
+                            return@addSnapshotListener
+                        }
                         val coins = if (snapshot.exists()) {
                             (snapshot.get("uniCoins") as? Number)?.toLong()
                                 ?: if (!snapshot.contains("uniCoins")) 0L else null
