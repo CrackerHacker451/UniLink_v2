@@ -29,8 +29,14 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
         android:hint="@string/shared_account_email_or_username"
+        app:boxCornerRadiusTopStart="16dp"
+        app:boxCornerRadiusTopEnd="16dp"
+        app:boxCornerRadiusBottomStart="16dp"
+        app:boxCornerRadiusBottomEnd="16dp"
         app:boxStrokeColor="?attr/accentColor"
-        app:hintTextColor="?attr/accentColor">
+        app:hintTextColor="?attr/accentColor"
+        app:startIconDrawable="@android:drawable/ic_menu_myplaces"
+        app:startIconTint="?attr/accentColor">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/etUsername"
@@ -47,8 +53,14 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:hint="Password"
+        app:boxCornerRadiusTopStart="16dp"
+        app:boxCornerRadiusTopEnd="16dp"
+        app:boxCornerRadiusBottomStart="16dp"
+        app:boxCornerRadiusBottomEnd="16dp"
         app:boxStrokeColor="?attr/accentColor"
         app:hintTextColor="?attr/accentColor"
+        app:startIconDrawable="@android:drawable/ic_lock_lock"
+        app:startIconTint="?attr/accentColor"
         app:passwordToggleEnabled="true">
 
         <com.google.android.material.textfield.TextInputEditText
