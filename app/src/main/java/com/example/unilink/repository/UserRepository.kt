@@ -128,19 +128,33 @@ class UserRepository {
     }
 
     fun getAllUsers(onResult: (List<User>) -> Unit) {
-        val currentUid = auth.currentUser?.uid
-        val query = db.collection("users").limit(100)
-        // Deliver cache first, then server. A failed refresh must not erase cached results.
-        query.get(com.google.firebase.firestore.Source.CACHE).addOnCompleteListener { cacheTask ->
-            val cached = if (cacheTask.isSuccessful) cacheTask.result?.mapNotNull { parseUserFromDoc(it, "users") }
-                ?.filter { it.uid.isNotEmpty() && it.uid != currentUid }.orEmpty() else emptyList()
-            if (cached.isNotEmpty()) onResult(cached.sortedByDescending { it.totalXp })
-            query.get(com.google.firebase.firestore.Source.SERVER)
-                .addOnSuccessListener { docs ->
-                    onResult(docs.mapNotNull { parseUserFromDoc(it, "users") }
-                        .filter { it.uid.isNotEmpty() && it.uid != currentUid }.sortedByDescending { it.totalXp })
+        val currentUid = auth.currentUser?.uid ?: ""
+        val collectionsToFetch = listOf("users", "web_users", "students", "nl_users", "newton_users")
+        val allUsers = mutableListOf<User>()
+        val completedCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+        collectionsToFetch.forEach { colName ->
+            db.collection(colName).get().addOnCompleteListener { task ->
+                if (task.isSuccessful && task.result != null) {
+                    val users = task.result.mapNotNull { doc ->
+                        parseUserFromDoc(doc, colName)
+                    }.filter { user ->
+                        user.uid.isNotEmpty() && user.uid != currentUid && !user.isIncognito
+                    }
+                    synchronized(allUsers) {
+                        allUsers.addAll(users)
+                    }
                 }
-                .addOnFailureListener { if (cached.isEmpty()) onResult(emptyList()) }
+                if (completedCount.incrementAndGet() == collectionsToFetch.size) {
+                    val distinct = allUsers
+                        .distinctBy { if (it.email.isNotEmpty()) it.email.lowercase() else it.uid }
+                        .sortedByDescending { it.totalXp }
+
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onResult(distinct)
+                    }
+                }
+            }
         }
     }
 

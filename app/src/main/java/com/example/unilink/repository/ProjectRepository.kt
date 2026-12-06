@@ -92,16 +92,37 @@ class ProjectRepository {
     fun getAllProjects(
         onError: (Exception) -> Unit,
         onResult: (List<Project>) -> Unit
-    ): ListenerRegistration = projects.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-        if (error != null) {
-            onError(error)
-            return@addSnapshotListener
+    ): ListenerRegistration {
+        val appListener = projects.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                onError(error)
+                return@addSnapshotListener
+            }
+            if (snapshot == null) return@addSnapshotListener
+            val now = Date()
+            val appProjects = snapshot.documents.mapNotNull(::readProject)
+
+            // Fetch hackathons and web team projects from database
+            db.collection("hackathon_teams").get().addOnSuccessListener { hackathonDocs ->
+                val hackathonProjects = hackathonDocs.documents.mapNotNull(::readProject)
+                db.collection("web_projects").get().addOnSuccessListener { webDocs ->
+                    val webProjects = webDocs.documents.mapNotNull(::readProject)
+
+                    val merged = (appProjects + hackathonProjects + webProjects)
+                        .distinctBy { it.projectId }
+                        .sortedWith(compareByDescending<Project> { it.boostUntil?.after(now) == true }
+                            .thenByDescending { it.createdAt?.time ?: 0L })
+
+                    onResult(merged)
+                }.addOnFailureListener {
+                    val merged = (appProjects + hackathonProjects).distinctBy { it.projectId }
+                    onResult(merged)
+                }
+            }.addOnFailureListener {
+                onResult(appProjects)
+            }
         }
-        if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
-        val now = Date()
-        onResult(snapshot.documents.mapNotNull(::readProject)
-            .sortedWith(compareByDescending<Project> { it.boostUntil?.after(now) == true }
-                .thenByDescending { it.createdAt?.time ?: 0L }))
+        return appListener
     }
 
     private fun readProject(snapshot: DocumentSnapshot): Project? {
