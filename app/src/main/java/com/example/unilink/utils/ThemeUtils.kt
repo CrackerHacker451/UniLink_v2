@@ -13,6 +13,7 @@ import com.example.unilink.R
 
 object ThemeUtils {
     const val THEME_WINTER = "Winter"
+    const val THEME_GLACIER = "GlacierFrost"
 
     private const val PREFS_NAME = "unilink_theme_prefs"
     private const val KEY_THEME = "selected_theme"
@@ -49,6 +50,7 @@ object ThemeUtils {
         "Rose" -> R.style.Theme_UniLink_Rose
         "Amber" -> R.style.Theme_UniLink_Amber
         THEME_WINTER -> R.style.Theme_UniLink_Winter
+        THEME_GLACIER -> R.style.Theme_UniLink_GlacierFrost
         else -> R.style.Theme_UniLink_DarkzMidnight
     }
 
@@ -89,7 +91,7 @@ object ThemeUtils {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_THEME)
 
     fun applyRemoteTheme(context: Context, themeName: String) {
-        if (themeName !in setOf("DarkzMidnight", "DarkOlive", "Light", "Teal", "Indigo", "Rose", "Amber", THEME_WINTER)) return
+        if (themeName !in setOf("DarkzMidnight", "DarkOlive", "Light", "Teal", "Indigo", "Rose", "Amber", "Dark", THEME_WINTER, THEME_GLACIER)) return
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_THEME, themeName).apply()
     }
 
@@ -109,11 +111,15 @@ object ThemeUtils {
             .getString(KEY_THEME, "DarkzMidnight") ?: "DarkzMidnight"
     }
 
+    fun isGlacierTheme(context: Context): Boolean = getSelectedTheme(context) == THEME_GLACIER
+
+    fun isSnowTheme(context: Context): Boolean = isWinterTheme(context) || isGlacierTheme(context)
+
     fun isWinterTheme(context: Context): Boolean = getSelectedTheme(context) == THEME_WINTER
 
     fun isWinterSnowEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_WINTER_SNOW, false)
+            .getBoolean(KEY_WINTER_SNOW, isGlacierTheme(context))
     }
 
     fun setWinterSnowEnabled(context: Context, enabled: Boolean) {
