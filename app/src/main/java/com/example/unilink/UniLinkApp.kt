@@ -13,6 +13,7 @@ import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.NotificationHelper
+import com.example.unilink.utils.WinterSnowOverlay
 import com.google.android.gms.ads.MobileAds
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
@@ -135,8 +136,12 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-    override fun onActivityResumed(activity: Activity) {}
-    override fun onActivityPaused(activity: Activity) {}
+    override fun onActivityResumed(activity: Activity) {
+        WinterSnowOverlay.sync(activity)
+    }
+    override fun onActivityPaused(activity: Activity) {
+        WinterSnowOverlay.pause(activity)
+    }
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
     override fun onActivityDestroyed(activity: Activity) {}
 

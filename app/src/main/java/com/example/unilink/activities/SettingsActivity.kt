@@ -15,6 +15,7 @@ import com.example.unilink.databinding.ActivitySettingsBinding
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.NotificationHelper
 import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.utils.WinterSnowOverlay
 import com.google.firebase.auth.FirebaseAuth
 
 class SettingsActivity : AppCompatActivity() {
@@ -84,6 +85,13 @@ class SettingsActivity : AppCompatActivity() {
                     Toast.makeText(this, "Aura Particles are a Pro feature! ✨", Toast.LENGTH_LONG).show()
                 }
             }
+        }
+
+        binding.switchWinterSnow.setOnCheckedChangeListener { buttonView, isChecked ->
+            if (!buttonView.isPressed) return@setOnCheckedChangeListener
+            ThemeUtils.setWinterSnowEnabled(this, isChecked)
+            WinterSnowOverlay.sync(this)
+            Toast.makeText(this, if (isChecked) "Winter snowfall enabled" else "Winter snowfall paused", Toast.LENGTH_SHORT).show()
         }
 
         binding.rlTestNotification.setOnClickListener {
@@ -203,6 +211,14 @@ class SettingsActivity : AppCompatActivity() {
             root.setOnClickListener { applyThemeAndRestart("Dark") }
         }
 
+        binding.themeWinter.apply {
+            root.visibility = android.view.View.VISIBLE
+            viewColor.setBackgroundResource(R.drawable.bg_theme_winter_swatch)
+            cardThemeColor.contentDescription = "Rusted Iron Winter Theme"
+            cardThemeColor.strokeColor = if (activeTheme == ThemeUtils.THEME_WINTER) getColor(R.color.theme_winter_frost) else inactiveColor
+            root.setOnClickListener { applyThemeAndRestart(ThemeUtils.THEME_WINTER) }
+        }
+
         binding.themeWhite.apply {
             root.visibility = android.view.View.VISIBLE
             viewColor.setBackgroundColor(getColor(R.color.white))
@@ -273,6 +289,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchDarkMode.isChecked = (currentTheme == "Dark")
         binding.switchAppLock.isChecked = ThemeUtils.isAppLockEnabled(this)
         binding.switchAuraParticles.isChecked = com.example.unilink.utils.PrefsUtils.isAuraEnabled(this)
+        binding.rlWinterSnow.visibility = if (currentTheme == ThemeUtils.THEME_WINTER) android.view.View.VISIBLE else android.view.View.GONE
+        binding.switchWinterSnow.isChecked = ThemeUtils.isWinterSnowEnabled(this)
 
         userRepository.getCurrentUser { user ->
             binding.switchIncognito.isChecked = user?.isIncognito ?: false
