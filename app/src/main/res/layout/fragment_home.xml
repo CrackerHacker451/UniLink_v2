@@ -16,7 +16,8 @@
             android:id="@+id/auraParticles"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:alpha="0.25" />
+            android:alpha="0.06"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -209,15 +210,66 @@
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <com.google.android.material.button.MaterialButton
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnCampusClubs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginVertical="6dp"
-                android:minHeight="48dp"
-                android:text="@string/clubs_home_entry"
-                android:textAllCaps="false" />
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/clubs_home_entry"
+                app:cardBackgroundColor="?attr/cardBackgroundColor"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/borderStrokeColor"
+                app:strokeWidth="1dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="68dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="10dp">
+                    <ImageView
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:padding="8dp"
+                        android:background="@drawable/bg_tag"
+                        android:src="@drawable/ic_campus_groups"
+                        app:tint="?attr/accentColor"
+                        android:importantForAccessibility="no" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="12dp"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/clubs_home_title"
+                            android:textColor="?attr/textPrimaryColor"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/clubs_home_subtitle"
+                            android:textColor="?attr/textSecondaryColor"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:src="@drawable/ic_campus_chevron"
+                        app:tint="?attr/textSecondaryColor"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
                 android:layout_width="match_parent"
@@ -243,9 +295,10 @@
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvActivityFeed"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
                 android:clipToPadding="false"
-                android:paddingBottom="120dp" />
+                android:paddingBottom="88dp" />
 
         </LinearLayout>
 

@@ -78,11 +78,15 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         updateBottomNavThemeColors()
+        // A deliberate local theme selection must not be replaced by a stale profile read.
+        val themeAtLaunch = ThemeUtils.getSelectedTheme(this)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { _, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val lp = binding.navCard.layoutParams as android.view.ViewGroup.MarginLayoutParams
-            lp.bottomMargin = systemBars.bottom + (12 * resources.displayMetrics.density).toInt()
+            lp.bottomMargin = 0
+            binding.navCard.setContentPadding(systemBars.left, 0, systemBars.right, systemBars.bottom)
+            lp.height = (64 * resources.displayMetrics.density).toInt() + systemBars.bottom
             binding.navCard.layoutParams = lp
             insets
         }
@@ -100,8 +104,8 @@ class MainActivity : AppCompatActivity() {
             val localTheme = ThemeUtils.getSelectedTheme(this)
             val remoteTheme = user?.appTheme
 
-            if (!remoteTheme.isNullOrEmpty() && (remoteTheme != localTheme)) {
-                ThemeUtils.saveTheme(this, remoteTheme)
+            if (!remoteTheme.isNullOrEmpty() && remoteTheme != localTheme && localTheme == themeAtLaunch && !ThemeUtils.hasLocalThemeSelection(this)) {
+                ThemeUtils.applyRemoteTheme(this, remoteTheme)
                 recreate()
             }
         }

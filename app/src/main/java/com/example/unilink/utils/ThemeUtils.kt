@@ -85,6 +85,14 @@ object ThemeUtils {
         }
     }
 
+    fun hasLocalThemeSelection(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(KEY_THEME)
+
+    fun applyRemoteTheme(context: Context, themeName: String) {
+        if (themeName !in setOf("DarkzMidnight", "DarkOlive", "Light", "Teal", "Indigo", "Rose", "Amber", THEME_WINTER)) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_THEME, themeName).apply()
+    }
+
     fun saveTheme(context: Context, themeName: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
@@ -98,14 +106,14 @@ object ThemeUtils {
 
     fun getSelectedTheme(context: Context): String {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_THEME, "Dark") ?: "Dark"
+            .getString(KEY_THEME, "DarkzMidnight") ?: "DarkzMidnight"
     }
 
     fun isWinterTheme(context: Context): Boolean = getSelectedTheme(context) == THEME_WINTER
 
     fun isWinterSnowEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_WINTER_SNOW, true)
+            .getBoolean(KEY_WINTER_SNOW, false)
     }
 
     fun setWinterSnowEnabled(context: Context, enabled: Boolean) {

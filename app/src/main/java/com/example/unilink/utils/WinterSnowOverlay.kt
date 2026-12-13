@@ -33,17 +33,17 @@ class WinterSnowView @JvmOverloads constructor(
     )
 
     private val density = resources.displayMetrics.density
-    private val flakes = List(38) { i ->
+    private val flakes = List(18) { i ->
         val duration = (10 + ((i * 17) % 15)).toFloat()
-        val radiusDp = 1.2f + (i % 5) * 0.45f
-        val opacity = 0.25f + (i % 6) * 0.10f
+        val radiusDp = 0.8f + (i % 4) * 0.22f
+        val opacity = 0.10f + (i % 5) * 0.035f
         val driftDp = (if (i % 2 == 1) 1f else -1f) * (12f + (i % 20))
         Flake(
             xFraction = ((i * 37.71f) % 100f) / 100f,
             radiusPx = radiusDp * density,
             durationSec = duration,
             phaseSec = ((i * 3.13f) % duration),
-            alpha = (opacity * 255f).toInt().coerceIn(40, 210),
+            alpha = (opacity * 255f).toInt().coerceIn(18, 70),
             driftPx = driftDp * density
         )
     }
@@ -101,7 +101,7 @@ class WinterSnowView @JvmOverloads constructor(
 
     private fun startIfNeeded() {
         if (paused || visibility != VISIBLE || !isAttachedToWindow) return
-        if (!ValueAnimator.areAnimatorsEnabled()) return
+        if (!animationsEnabled()) return
         if (animator?.isRunning == true) return
         startTimeMs = SystemClock.uptimeMillis()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -115,7 +115,7 @@ class WinterSnowView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (visibility != VISIBLE || !ValueAnimator.areAnimatorsEnabled()) return
+        if (visibility != VISIBLE || !animationsEnabled()) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -140,22 +140,18 @@ class WinterSnowView @JvmOverloads constructor(
 }
 
 object WinterSnowOverlay {
-    private val excludedActivities = setOf(
-        "VideoCallActivity",
-        "LiveStreamActivity",
-        "MediaViewerActivity",
-        "ImageEditorActivity"
-    )
+    // Seasonal particles belong on decorative entry surfaces, never above feeds or controls.
+    private val allowedActivities = setOf("LoginActivity", "WelcomeActivity")
 
     fun sync(activity: Activity) {
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         val existing = findSnowView(content)
         val shouldShow = !activity.isFinishing &&
             !activity.isDestroyed &&
-            activity::class.java.simpleName !in excludedActivities &&
+            activity::class.java.simpleName in allowedActivities &&
             ThemeUtils.isWinterTheme(activity) &&
             ThemeUtils.isWinterSnowEnabled(activity) &&
-            ValueAnimator.areAnimatorsEnabled()
+            animationsEnabled()
 
         if (shouldShow) {
             val snowView = existing ?: WinterSnowView(activity).also { view ->
@@ -189,3 +185,5 @@ object WinterSnowOverlay {
         return null
     }
 }
+
+private fun animationsEnabled(): Boolean = android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()

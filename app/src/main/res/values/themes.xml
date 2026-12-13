@@ -346,7 +346,7 @@
     <style name="Theme.UniLink.Winter" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/theme_winter_accent</item>
         <item name="colorPrimaryVariant">@color/theme_winter_accent_variant</item>
-        <item name="colorOnPrimary">@color/theme_winter_text_primary</item>
+        <item name="colorOnPrimary">@color/theme_winter_bg</item>
         <item name="colorSecondary">@color/theme_winter_green</item>
         <item name="colorSecondaryVariant">@color/theme_winter_frost</item>
         <item name="colorOnSecondary">@color/theme_winter_bg</item>
