@@ -38,10 +38,6 @@
         app:layout_constraintBottom_toBottomOf="parent"
         android:stateListAnimator="@animator/btn_press_scale">
 
-        <com.example.unilink.utils.FreezedWinterIceOverlayView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNavigation"
             android:layout_width="match_parent"
@@ -87,10 +83,6 @@
             app:strokeColor="?attr/accentColor"
             app:strokeWidth="1.5dp"
             android:stateListAnimator="@animator/btn_press_scale">
-
-            <com.example.unilink.utils.FreezedWinterIceOverlayView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
 
             <ImageView
                 android:layout_width="20dp"
