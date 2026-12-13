@@ -73,12 +73,8 @@ private data class AdminConfirmation(val title: String, val description: String,
             delay(60000)
         }
     }
-    val dark = ThemeUtils.getSelectedTheme(context) != "Light"
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(
-        primary = Color(0xFF67E8F9), onPrimary = Color(0xFF073344), primaryContainer = Color(0xFF163746),
-        onPrimaryContainer = Color(0xFFA5F3FC), background = Color(0xFF080F1E), surface = Color(0xFF101B2C),
-        surfaceVariant = Color(0xFF1D2C40), onSurface = Color(0xFFEAF1FC), onSurfaceVariant = Color(0xFFB7C6D9)
-    ) else lightColorScheme(primary = Color(0xFF08788C), background = Color(0xFFF4F7FC))) {
+    val selectedTheme = ThemeUtils.getSelectedTheme(context)
+    MaterialTheme(colorScheme = unilinkComposeColorScheme(selectedTheme)) {
         if (access != AdminAccess.Result.ALLOWED) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Center,

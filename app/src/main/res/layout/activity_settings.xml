@@ -373,6 +373,40 @@
                             android:checked="true" />
                     </LinearLayout>
 
+                    <LinearLayout
+                        android:id="@+id/rlWinterSnow"
+                        android:layout_width="match_parent"
+                        android:layout_height="64dp"
+                        android:paddingHorizontal="20dp"
+                        android:gravity="center_vertical"
+                        android:visibility="gone"
+                        android:orientation="horizontal">
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Winter Snowfall ❄"
+                                android:textColor="?attr/textPrimaryColor"
+                                android:textSize="14sp" />
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Drifting frost particles for Rusted Winter theme"
+                                android:textColor="?attr/textSecondaryColor"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/switchWinterSnow"
+                            style="@style/NeonSwitch"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true" />
+                    </LinearLayout>
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -400,12 +434,13 @@
 
                             <include layout="@layout/item_theme_color" android:id="@+id/themeIceWinter" />
                             <include layout="@layout/item_theme_color" android:id="@+id/themeCyber" />
+                            <include layout="@layout/item_theme_color" android:id="@+id/themeWinter" />
                             <include layout="@layout/item_theme_color" android:id="@+id/themeIndigo" />
                             <include layout="@layout/item_theme_color" android:id="@+id/themeTeal" />
                             <include layout="@layout/item_theme_color" android:id="@+id/themeRose" />
                             <include layout="@layout/item_theme_color" android:id="@+id/themeAmber" />
                             <include layout="@layout/item_theme_color" android:id="@+id/themeWhite" />
-                            <include layout="@layout/item_theme_color" android:id="@+id/themeGlass" />
+                            <include layout="@layout/item_theme_color" android:id="@+id/themeGlass" android:visibility="gone" />
 
                         </LinearLayout>
                     </HorizontalScrollView>

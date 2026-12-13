@@ -35,12 +35,57 @@
         .scrollbar-none::-webkit-scrollbar { display: none; }
         .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
         #warmTintOverlay { pointer-events: none; transition: background-color 0.3s ease; }
+        #snow-layer { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 40; display: none; }
+        html[data-season="winter"][data-snow="on"] #snow-layer { display: block; }
+        .snow-particle {
+            position: absolute;
+            top: -12px;
+            left: var(--x);
+            width: var(--size);
+            height: var(--size);
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #ffffff 0%, #e5f3f6 45%, #a8bcc3 100%);
+            opacity: var(--opacity);
+            box-shadow: 0 0 8px rgba(220,245,255,.35), 0 0 16px rgba(160,200,215,.16);
+            animation: snowfall var(--duration) linear var(--delay) infinite;
+            will-change: transform;
+        }
+        @keyframes snowfall {
+            0% { transform: translate3d(0, -18px, 0); }
+            50% { transform: translate3d(var(--drift), 50vh, 0); }
+            100% { transform: translate3d(0, calc(100vh + 24px), 0); }
+        }
+        html[data-season="winter"] body {
+            background:
+                radial-gradient(circle at 20% 10%, rgba(210,230,240,.06), transparent 22%),
+                radial-gradient(circle at 85% 0%, rgba(130,170,190,.08), transparent 26%),
+                linear-gradient(180deg, #120d0b 0%, #18110e 40%, #1d1512 100%);
+            color: #f2ece8;
+        }
+        html[data-season="winter"] #appContainer {
+            background: linear-gradient(180deg, #120d0b 0%, #1c1411 100%);
+            border-color: #5a4338;
+        }
+        html[data-season="winter"] #appContainer header,
+        html[data-season="winter"] #appContainer nav {
+            background: rgba(18, 13, 11, 0.92);
+            border-color: rgba(215, 195, 183, 0.18);
+        }
+        html[data-season="winter"] #appContainer section {
+            background: linear-gradient(145deg, #2d1f1a 0%, #1a1310 82%);
+            border-color: rgba(191, 212, 218, 0.16);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #snow-layer { display: none !important; }
+            .snow-particle { animation: none !important; }
+        }
     </style>
 </head>
 <body class="bg-dark-950 text-slate-100 font-sans antialiased min-h-screen flex justify-center selection:bg-slate-800 selection:text-slate-200">
 
     <!-- Warm Tint Overlay -->
     <div id="warmTintOverlay" class="fixed inset-0 z-50 bg-amber-500/0"></div>
+    <div id="snow-layer" aria-hidden="true"></div>
 
     <!-- Mobile App Container (Jet Black in Dark Theme / Pure White in Light Theme) -->
     <div id="appContainer" class="w-full max-w-md bg-dark-900 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-dark-800 bg-cover bg-center transition-colors duration-300">
@@ -399,11 +444,13 @@
                 bodyEl.innerHTML = `
                     <div class="space-y-3">
                         <label class="block text-xs font-medium text-slate-300">Select Main Theme</label>
-                        <div class="grid grid-cols-4 gap-2">
+                        <div class="grid grid-cols-3 gap-2">
                             <button onclick="setThemeMode('darkz')" class="p-2 rounded-xl bg-[#050508] border border-[#1E1B4B] text-center hover:border-[#84CC16] text-[10px] font-semibold text-[#84CC16]">Darkz Lime</button>
                             <button onclick="setThemeMode('darkolive')" class="p-2 rounded-xl bg-[#050508] border border-[#1E1B4B] text-center hover:border-[#4D7C0F] text-[10px] font-semibold text-[#65A30D]">Dark Olive</button>
+                            <button onclick="setThemeMode('winter')" class="p-2 rounded-xl bg-[#1c1411] border border-[#5a4338] text-center hover:border-[#d7c3b7] text-[10px] font-semibold text-[#d7c3b7]">❄ Rusted Winter</button>
                             <button onclick="setThemeMode('dark')" class="p-2 rounded-xl bg-dark-900 border border-dark-750 text-center hover:border-cyan-500 text-[10px] font-semibold text-slate-200">Jet Black</button>
                             <button onclick="setThemeMode('light')" class="p-2 rounded-xl bg-white border border-slate-300 text-center hover:border-cyan-500 text-[10px] font-semibold text-slate-800">Pure White</button>
+                            <button onclick="toggleWinterSnow()" class="p-2 rounded-xl bg-[#1c1411] border border-[#5a4338] text-center hover:border-[#bfd4da] text-[10px] font-semibold text-[#bfd4da]">Toggle Snow</button>
                         </div>
                         <input type="file" id="customBgFileInput" accept="image/*" class="hidden" onchange="handleCustomBgUpload(event)">
                         <button onclick="openEditProfileModal(); closeGenericModal();" class="w-full py-2 bg-cyan-500 hover:bg-cyan-600 text-dark-950 font-bold rounded-xl text-xs mt-2">Edit Profile Details</button>
@@ -744,22 +791,66 @@
         renderDares();
         loadSavedDares();
 
+        function syncSnowLayer() {
+            const root = document.documentElement;
+            const layer = document.getElementById('snow-layer');
+            if (!layer) return;
+            const isWinter = root.dataset.season === 'winter';
+            const snowOn = root.dataset.snow !== 'off';
+            if (isWinter && snowOn && !layer.childElementCount) {
+                const frag = document.createDocumentFragment();
+                for (let i = 0; i < 48; i++) {
+                    const p = document.createElement('i');
+                    p.className = 'snow-particle';
+                    const duration = 10 + ((i * 17) % 15);
+                    p.style.setProperty('--x', ((i * 37.71) % 100) + '%');
+                    p.style.setProperty('--size', (1.5 + (i % 5) * 0.7) + 'px');
+                    p.style.setProperty('--duration', duration + 's');
+                    p.style.setProperty('--delay', (-((i * 3.13) % duration)) + 's');
+                    p.style.setProperty('--opacity', (0.25 + (i % 6) * 0.1).toFixed(2));
+                    p.style.setProperty('--drift', ((i % 2 ? 1 : -1) * (18 + (i % 27))) + 'px');
+                    frag.append(p);
+                }
+                layer.append(frag);
+            } else if (!isWinter || !snowOn) {
+                layer.replaceChildren();
+            }
+        }
+
+        function toggleWinterSnow() {
+            const root = document.documentElement;
+            root.dataset.season = 'winter';
+            root.dataset.snow = root.dataset.snow === 'off' ? 'on' : 'off';
+            setThemeMode('winter');
+        }
+        window.toggleWinterSnow = toggleWinterSnow;
+
         function setThemeMode(mode) {
+            const root = document.documentElement;
             const body = document.body;
             const container = document.getElementById('appContainer');
-            if (mode === 'light') {
-                body.className = "bg-slate-100 text-slate-900 font-sans antialiased min-h-screen flex justify-center";
-                container.className = "w-full max-w-md bg-white text-slate-900 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-slate-200 transition-colors duration-300";
-            } else if (mode === 'darkz') {
-                body.className = "bg-[#050508] text-slate-100 font-sans antialiased min-h-screen flex justify-center";
-                container.className = "w-full max-w-md bg-[#050508] text-slate-100 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-[#1E1B4B] transition-colors duration-300";
-            } else if (mode === 'darkolive') {
-                body.className = "bg-[#050508] text-slate-100 font-sans antialiased min-h-screen flex justify-center";
-                container.className = "w-full max-w-md bg-[#050508] text-slate-100 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-[#3F6212] transition-colors duration-300";
+            if (mode === 'winter') {
+                root.dataset.season = 'winter';
+                if (!root.dataset.snow) root.dataset.snow = 'on';
+                body.className = "bg-[#120d0b] text-[#f2ece8] font-sans antialiased min-h-screen flex justify-center";
+                container.className = "w-full max-w-md bg-[#120d0b] text-[#f2ece8] min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-[#5a4338] transition-colors duration-300";
             } else {
-                body.className = "bg-black text-slate-100 font-sans antialiased min-h-screen flex justify-center";
-                container.className = "w-full max-w-md bg-dark-900 text-slate-100 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-dark-800 transition-colors duration-300";
+                delete root.dataset.season;
+                if (mode === 'light') {
+                    body.className = "bg-slate-100 text-slate-900 font-sans antialiased min-h-screen flex justify-center";
+                    container.className = "w-full max-w-md bg-white text-slate-900 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-slate-200 transition-colors duration-300";
+                } else if (mode === 'darkz') {
+                    body.className = "bg-[#050508] text-slate-100 font-sans antialiased min-h-screen flex justify-center";
+                    container.className = "w-full max-w-md bg-[#050508] text-slate-100 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-[#1E1B4B] transition-colors duration-300";
+                } else if (mode === 'darkolive') {
+                    body.className = "bg-[#050508] text-slate-100 font-sans antialiased min-h-screen flex justify-center";
+                    container.className = "w-full max-w-md bg-[#050508] text-slate-100 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-[#3F6212] transition-colors duration-300";
+                } else {
+                    body.className = "bg-black text-slate-100 font-sans antialiased min-h-screen flex justify-center";
+                    container.className = "w-full max-w-md bg-dark-900 text-slate-100 min-h-screen flex flex-col relative shadow-2xl overflow-hidden border-x border-dark-800 transition-colors duration-300";
+                }
             }
+            syncSnowLayer();
             closeGenericModal();
         }
 

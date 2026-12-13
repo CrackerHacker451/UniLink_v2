@@ -12,10 +12,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.unilink.R
 
 object ThemeUtils {
+    const val THEME_WINTER = "Winter"
+
     private const val PREFS_NAME = "unilink_theme_prefs"
     private const val KEY_THEME = "selected_theme"
     private const val KEY_AUTO_THEME = "auto_theme_enabled"
     private const val KEY_APP_LOCK = "app_lock_enabled"
+    private const val KEY_WINTER_SNOW = "winter_snow_enabled"
 
     private var isSessionBiometricPassed = false
 
@@ -37,24 +40,28 @@ object ThemeUtils {
         }
     }
 
+    fun resolveThemeStyleRes(theme: String): Int = when (theme) {
+        "IceWinter" -> R.style.Theme_UniLink_IceWinter
+        "DarkzMidnight" -> R.style.Theme_UniLink_DarkzMidnight
+        "DarkOlive" -> R.style.Theme_UniLink_DarkOlive
+        "Light" -> R.style.Theme_UniLink_Light
+        "Teal" -> R.style.Theme_UniLink_Teal
+        "Indigo" -> R.style.Theme_UniLink_Indigo
+        "Rose" -> R.style.Theme_UniLink_Rose
+        "Amber" -> R.style.Theme_UniLink_Amber
+        THEME_WINTER -> R.style.Theme_UniLink_Winter
+        else -> R.style.Theme_UniLink_IceWinter
+    }
+
+    fun isDarkThemeName(theme: String): Boolean = theme != "Light"
+
     fun applyTheme(activity: Activity) {
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val theme = prefs.getString(KEY_THEME, "DarkzMidnight") ?: "DarkzMidnight"
 
-        val themeResId = when (theme) {
-            "IceWinter" -> R.style.Theme_UniLink_IceWinter
-            "DarkzMidnight" -> R.style.Theme_UniLink_DarkzMidnight
-            "DarkOlive" -> R.style.Theme_UniLink_DarkOlive
-            "Light" -> R.style.Theme_UniLink_Light
-            "Teal" -> R.style.Theme_UniLink_Teal
-            "Indigo" -> R.style.Theme_UniLink_Indigo
-            "Rose" -> R.style.Theme_UniLink_Rose
-            "Amber" -> R.style.Theme_UniLink_Amber
-            else -> R.style.Theme_UniLink_IceWinter
-        }
-        activity.setTheme(themeResId)
+        activity.setTheme(resolveThemeStyleRes(theme))
 
-        val isDarkTheme = (theme != "Light")
+        val isDarkTheme = isDarkThemeName(theme)
 
         if (activity is ComponentActivity) {
             val statusBarStyle = if (isDarkTheme) {
@@ -93,6 +100,20 @@ object ThemeUtils {
     fun getSelectedTheme(context: Context): String {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_THEME, "Dark") ?: "Dark"
+    }
+
+    fun isWinterTheme(context: Context): Boolean = getSelectedTheme(context) == THEME_WINTER
+
+    fun isWinterSnowEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WINTER_SNOW, true)
+    }
+
+    fun setWinterSnowEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_WINTER_SNOW, enabled)
+            .apply()
     }
 
     fun checkAndRecreateIfThemeChanged(activity: Activity, lastAppliedTheme: String): Boolean {

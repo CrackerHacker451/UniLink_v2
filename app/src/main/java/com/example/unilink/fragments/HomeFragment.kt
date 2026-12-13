@@ -130,7 +130,11 @@ class HomeFragment : Fragment() {
                     _binding?.swipeRefreshHome?.isRefreshing = false
                 }, 10000)
             }
-            setColorSchemeResources(R.color.cyan_brand, R.color.purple_brand)
+            if (com.example.unilink.utils.ThemeUtils.isWinterTheme(requireContext())) {
+                setColorSchemeResources(R.color.theme_winter_frost, R.color.theme_winter_accent)
+            } else {
+                setColorSchemeResources(R.color.cyan_brand, R.color.purple_brand)
+            }
         }
     }
 
