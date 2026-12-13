@@ -196,6 +196,13 @@ class SettingsActivity : AppCompatActivity() {
         val selectionColor = getColor(R.color.neon_cyan)
         val inactiveColor = android.graphics.Color.TRANSPARENT
 
+        binding.themeIceWinter.apply {
+            root.visibility = android.view.View.VISIBLE
+            viewColor.setBackgroundColor(getColor(R.color.ice_blue))
+            cardThemeColor.strokeColor = if (activeTheme == "IceWinter") selectionColor else inactiveColor
+            root.setOnClickListener { applyThemeAndRestart("IceWinter") }
+        }
+
         binding.themeCyber.apply {
             root.visibility = android.view.View.VISIBLE
             viewColor.setBackgroundColor(getColor(R.color.bg_dark))

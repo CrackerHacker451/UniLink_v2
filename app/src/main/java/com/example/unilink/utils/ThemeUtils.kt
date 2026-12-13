@@ -42,6 +42,7 @@ object ThemeUtils {
         val theme = prefs.getString(KEY_THEME, "DarkzMidnight") ?: "DarkzMidnight"
 
         val themeResId = when (theme) {
+            "IceWinter" -> R.style.Theme_UniLink_IceWinter
             "DarkzMidnight" -> R.style.Theme_UniLink_DarkzMidnight
             "DarkOlive" -> R.style.Theme_UniLink_DarkOlive
             "Light" -> R.style.Theme_UniLink_Light
@@ -49,7 +50,7 @@ object ThemeUtils {
             "Indigo" -> R.style.Theme_UniLink_Indigo
             "Rose" -> R.style.Theme_UniLink_Rose
             "Amber" -> R.style.Theme_UniLink_Amber
-            else -> R.style.Theme_UniLink_DarkzMidnight
+            else -> R.style.Theme_UniLink_IceWinter
         }
         activity.setTheme(themeResId)
 
