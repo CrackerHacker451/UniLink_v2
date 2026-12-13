@@ -90,6 +90,19 @@
     <color name="theme_dark_olive_border">#1E1B4B</color> <!-- Midnight Blue -->
     <color name="theme_dark_olive_input">#121216</color>
 
+    <!-- Theme 9: Rusted Iron Winter Edition (Oxidized Metal + Cold Frost) -->
+    <color name="theme_winter_bg">#120D0B</color>
+    <color name="theme_winter_card">#1C1411</color>
+    <color name="theme_winter_text_primary">#F2ECE8</color>
+    <color name="theme_winter_text_secondary">#B8A59B</color>
+    <color name="theme_winter_accent">#B56A4F</color> <!-- Oxidized Rust -->
+    <color name="theme_winter_accent_variant">#8A533C</color> <!-- Deep Rust -->
+    <color name="theme_winter_border">#5A4338</color> <!-- Rusted Seam -->
+    <color name="theme_winter_input">#261B17</color> <!-- Oxidized Surface 2 -->
+    <color name="theme_winter_frost">#D7C3B7</color> <!-- Champagne Frost -->
+    <color name="theme_winter_ice">#BFD4DA</color> <!-- Cold Frost Ice -->
+    <color name="theme_winter_green">#9DB8B4</color> <!-- Frost Sage -->
+
     <!-- Status Colors -->
     <color name="status_online">#10B981</color>
     <color name="status_busy">#F59E0B</color>

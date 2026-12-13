@@ -33,6 +33,7 @@ class AuraParticlesView @JvmOverloads constructor(
             "Indigo" -> Pair("#2E8B5CF6", "#2E6366F1")
             "Rose" -> Pair("#2EEC4899", "#2EF43F5E")
             "Amber" -> Pair("#2EF59E0B", "#2EFB923C")
+            "Winter" -> Pair("#33BFD4DA", "#388A533C")
             else -> Pair("#2E06B6D4", "#2E8B5CF6")
         }
 
