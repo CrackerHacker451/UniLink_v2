@@ -122,6 +122,25 @@ class VideoCallActivity : AppCompatActivity() {
         })
         setupControls()
         controlsEnabled(false)
+        if (isOffer || random) requestMedia()
+        else {
+            // A stale notification must not start the camera or microphone.
+            callRef.get(com.google.firebase.firestore.Source.SERVER).addOnCompleteListener(this) { task ->
+                ui {
+                    val doc = if (task.isSuccessful) task.result else null
+                    val created = doc?.getTimestamp("createdAt")?.toDate()?.time
+                    val expired = created != null && System.currentTimeMillis() - created > 60_000L
+                    if (doc == null || !doc.exists() || doc.getString("status") != "active" ||
+                        doc.getString("callerId") != partnerId || doc.getString("calleeId") != uid ||
+                        doc.get("offer") == null || doc.get("answer") != null || expired) {
+                        finishCall(null, "This call is no longer available.")
+                    } else requestMedia()
+                }
+            }
+        }
+    }
+
+    private fun requestMedia() {
         if (checkPermissions()) initRtc()
         else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 101)
     }
@@ -315,6 +334,7 @@ class VideoCallActivity : AppCompatActivity() {
         }.addOnSuccessListener { accepted -> ui {
             if (!accepted) { finishCall(null, "This call is no longer available."); return@ui }
             localPublished = true
+            callRef.update(if (isOffer) "callerCamera" else "calleeCamera", cameraOn)
             outgoing.forEach(::sendCandidate)
             outgoing.clear()
             if (isOffer && !random) {
