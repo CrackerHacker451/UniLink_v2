@@ -13,27 +13,29 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.lifecycleScope
 import com.example.unilink.R
 import com.example.unilink.databinding.ActivityLoginBinding
-import com.example.unilink.models.User
-import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.HapticUtils
-import com.example.unilink.utils.LocationHelper
 import com.example.unilink.utils.ThemeUtils
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.ConnectionResult
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.CancellationException
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLoginBinding
     private val auth = FirebaseAuth.getInstance()
-    private val userRepository = UserRepository()
     private lateinit var credentialManager: CredentialManager
     private var isLoading = false
-    private var loadingStatus = "Syncing..."
 
     override fun onCreate(savedInstanceState: Bundle?) {
         try { ThemeUtils.applyTheme(this) } catch (_: Exception) {}
@@ -46,17 +48,6 @@ class LoginActivity : AppCompatActivity() {
         setupListeners()
         runEntryAnimations()
 
-        savedInstanceState?.let {
-            isLoading = it.getBoolean("is_loading", false)
-            loadingStatus = it.getString("loading_status", "Syncing...")
-            if (isLoading) showLoading(show = true, status = loadingStatus)
-        }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean("is_loading", isLoading)
-        outState.putString("loading_status", loadingStatus)
     }
 
     private fun setupListeners() {
@@ -97,6 +88,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun signInWithNewton(username: String, password: String) {
+        if (isLoading) return
         val email = if ('@' in username) username else "$username@nl-lobby.app"
         showLoading(show = true, status = "Verifying with Newton's Lobby...")
         
@@ -121,153 +113,143 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun signInWithGoogle() {
-        val webClientId = try {
-            getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            "326237133092-g8lqf9d2dbv4epoo9ofma5ubp04dqm33.apps.googleusercontent.com"
+        if (isLoading) return
+        val availability = GoogleApiAvailability.getInstance()
+        val status = availability.isGooglePlayServicesAvailable(this)
+        if (status != ConnectionResult.SUCCESS) {
+            if (availability.isUserResolvableError(status)) {
+                availability.getErrorDialog(this, status, 9001)?.show()
+            } else {
+                Toast.makeText(this, "Google Play services is unavailable. Use Newton Login or update your device.", Toast.LENGTH_LONG).show()
+            }
+            return
         }
 
-        val googleIdOption: GetGoogleIdOption = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts = false)
-            .setServerClientId(webClientId)
-            .setAutoSelectEnabled(autoSelectEnabled = false)
-            .build()
-
-        val request: GetCredentialRequest = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
+        // An explicit Google button must use the dedicated button flow rather
+        // than One Tap, which can be unavailable due to account prompt settings.
+        val webClientId = getString(R.string.default_web_client_id)
+        if (!webClientId.endsWith(".apps.googleusercontent.com")) {
+            Toast.makeText(this, "Google sign-in is not configured. Contact the app administrator.", Toast.LENGTH_LONG).show()
+            return
+        }
 
         lifecycleScope.launch {
+            showLoading(true, "Opening Google sign-in…")
             try {
-                showLoading(show = true, status = "Launching Secure Gateway...")
+                val option = GetSignInWithGoogleOption.Builder(webClientId).build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
                 val result = credentialManager.getCredential(request = request, context = this@LoginActivity)
                 val credential = result.credential
-                
-                try {
-                    val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                    val googleIdToken = googleIdTokenCredential.idToken
-                    
-                    if (googleIdToken.isEmpty()) throw Exception("Auth token empty")
-
-                    val firebaseCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
-                    
-                    showLoading(show = true, status = "Authenticating with Firebase...")
-                    auth.signInWithCredential(firebaseCredential)
-                        .addOnCompleteListener { task ->
-                            if (task.isSuccessful) {
-                                handleUserSync()
-                            } else {
-                                showLoading(show = false)
-                                Toast.makeText(this@LoginActivity, "Auth Failed: ${task.exception?.localizedMessage}", Toast.LENGTH_LONG).show()
-                            }
+                if (credential !is androidx.credentials.CustomCredential ||
+                    credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    throw IllegalStateException("Unexpected credential type")
+                }
+                val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                if (token.isBlank()) throw IllegalStateException("Missing Google ID token")
+                showLoading(true, "Authenticating with Firebase…")
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                    .addOnCompleteListener(this@LoginActivity) { task ->
+                        if (task.isSuccessful) handleUserSync()
+                        else {
+                            Log.w("LoginActivity", "Firebase sign-in failed: " +
+                                (task.exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode)
+                            loginFailure("Google authentication failed. Check your connection or contact the app administrator.")
                         }
-                } catch (e: Exception) {
-                    showLoading(show = false)
-                    Log.e("LoginActivity", "Credential conversion error: ${e.message}", e)
-                    Toast.makeText(this@LoginActivity, "Credential mismatch: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: GetCredentialException) {
-                showLoading(show = false)
-                Log.e("LoginActivity", "GetCredentialException: ${e.type} - ${e.message}", e)
-                if (e !is androidx.credentials.exceptions.GetCredentialCancellationException) {
-                    val message = if (e is androidx.credentials.exceptions.NoCredentialException || e.message?.contains("No credential") == true) {
-                        "No Google account found on device. Please add a Google account or use Newton Login."
-                    } else {
-                        "Sign-in error: ${e.message ?: "Unknown error"}"
                     }
-                    Toast.makeText(this@LoginActivity, message, Toast.LENGTH_LONG).show()
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GetCredentialCancellationException) {
+                // Do not retry automatically; cancellation also occurs with misconfigured OAuth.
+                Log.w("LoginActivity", "Google credential cancelled: " + e.type)
+                loginFailure("Google sign-in was cancelled. Tap Google to try again, or use Newton Login.")
+            } catch (e: NoCredentialException) {
+                Log.w("LoginActivity", "No Google credential: " + e.type)
+                loginFailure("No Google account is available. Add or reauthenticate an account in Android Settings.")
+            } catch (e: GetCredentialProviderConfigurationException) {
+                Log.w("LoginActivity", "Google credential provider configuration: " + e.type)
+                loginFailure("Google sign-in provider unavailable. Update Google Play services and try again.")
+            } catch (e: GetCredentialUnsupportedException) {
+                Log.w("LoginActivity", "Google credential unsupported: " + e.type)
+                loginFailure("Google sign-in is unsupported on this device. Use Newton Login.")
+            } catch (e: GetCredentialException) {
+                Log.w("LoginActivity", "Google credential error: " + e.type)
+                loginFailure("Google sign-in unavailable. Check Google Play services, your account and connection.")
             } catch (e: Exception) {
-                showLoading(show = false)
-                Log.e("LoginActivity", "Unexpected login error: ${e.message}", e)
-                Toast.makeText(this@LoginActivity, "Failed to connect: ${e.message}", Toast.LENGTH_SHORT).show()
+                Log.w("LoginActivity", "Google sign-in processing error: " + e.javaClass.simpleName)
+                loginFailure("Could not complete Google sign-in. Please try again.")
             }
         }
+    }
+
+    private fun loginFailure(message: String) {
+        if (isFinishing || isDestroyed) return
+        showLoading(false)
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun handleUserSync() {
-        showLoading(show = true, status = "Syncing Campus Profile...")
-        val user = auth.currentUser ?: return
+        if (isFinishing || isDestroyed) return
+        val user = auth.currentUser ?: return loginFailure("Sign-in session expired. Please try again.")
         val uid = user.uid
-        val name = user.displayName ?: ""
-        val email = user.email ?: ""
-        val profilePic = user.photoUrl?.toString()
-
-        var locationProcessed = false
-        
-        val onLocationResult: (Double?, Double?, String?, String?) -> Unit = { lat, lng, city, state ->
-            if (!locationProcessed) {
-                locationProcessed = true
-                saveUserData(uid, name, email, profilePic, lat, lng, city, state)
-            }
+        val email = user.email.orEmpty()
+        if (email.isBlank()) {
+            auth.signOut()
+            return loginFailure("Your account has no email address. Use an account with a valid email.")
         }
 
-        // Safety timeout to prevent infinite loading if location fails silently
-        lifecycleScope.launch {
-            delay(4.seconds)
-            if (!locationProcessed) {
-                Log.w("LoginActivity", "Location timeout")
-                onLocationResult(null, null, null, null)
-            }
-        }
+        showLoading(true, "Syncing campus profile…")
+        val prefix = email.substringBefore("@").replace(Regex("[^a-zA-Z0-9_]"), "").take(15)
+        val username = if (prefix.length >= 2) prefix + "_" + uid.take(4) else "user_" + uid.take(8)
+        val name = user.displayName?.trim()?.takeIf { it.isNotEmpty() }?.take(100) ?: username
+        val db = FirebaseFirestore.getInstance()
+        val profile = db.collection("users").document(uid)
 
-        try {
-            LocationHelper.getLastLocation(this, onLocationResult)
-        } catch (_: Exception) {
-            onLocationResult(null, null, null, null)
-        }
-    }
-
-    private fun saveUserData(uid: String, name: String, email: String, profilePic: String?, lat: Double?, lng: Double?, city: String?, state: String?) {
-        userRepository.getUserById(uid) { existingUser ->
-            if (existingUser == null) {
-                val defaultUsername = if (email.contains("@")) {
-                    val prefix = email.substringBefore("@").replace(Regex("[^a-zA-Z0-9_]"), "")
-                    if (prefix.length >= 2) prefix.take(15) + "_" + uid.take(4) else "user_${uid.take(8)}"
-                } else {
-                    "user_${uid.take(8)}"
-                }
-
-                val newUser = User(
-                    uid = uid,
-                    name = name,
-                    username = defaultUsername,
-                    email = email,
-                    profileImageUrl = profilePic,
-                    latitude = lat,
-                    longitude = lng,
-                    city = city ?: "",
-                    state = state ?: "",
-                )
-                userRepository.saveUser(newUser) {
-                    showLoading(show = false)
-                    startActivity(Intent(this@LoginActivity, ProfileSetupActivity::class.java))
-                    finish()
-                }
+        // Only create if the server confirms the profile doesn't exist.
+        // Do not serialize User here: that model includes server-only World ID fields,
+        // and merging it would overwrite unrelated account state.
+        db.runTransaction { transaction ->
+            if (transaction.get(profile).exists()) {
+                false
             } else {
-                existingUser.latitude = lat ?: existingUser.latitude
-                existingUser.longitude = lng ?: existingUser.longitude
-                if (existingUser.profileImageUrl == null) existingUser.profileImageUrl = profilePic
-                
-                userRepository.saveUser(existingUser) {
-                    showLoading(show = false)
-                    navigateToMain()
-                }
+                transaction.set(profile, mapOf(
+                    "uid" to uid, "name" to name, "username" to username, "email" to email,
+                    "userType" to "Student", "bio" to "", "profileImageUrl" to user.photoUrl?.toString(),
+                    "uniCoins" to 100, "isOnline" to false, "isPremium" to false, "isVip" to false,
+                    "isAdmin" to false, "createdAt" to FieldValue.serverTimestamp()
+                ))
+                true
+            }
+        }.addOnCompleteListener(this) { task ->
+            if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
+            if (!task.isSuccessful) {
+                Log.w("LoginActivity", "Campus profile sync failed: " +
+                    (task.exception as? com.google.firebase.firestore.FirebaseFirestoreException)?.code)
+                auth.signOut()
+                loginFailure("Signed in, but your campus profile could not be loaded. Check your connection and try again.")
+                return@addOnCompleteListener
+            }
+            showLoading(false)
+            if (task.result == true) {
+                startActivity(Intent(this, ProfileSetupActivity::class.java))
+                finish()
+            } else {
+                navigateToMain()
             }
         }
     }
 
     private fun showLoading(show: Boolean, status: String = "Syncing...") {
         this.isLoading = show
-        this.loadingStatus = status
+        binding.btnGoogleLogin.isEnabled = !show
+        binding.btnNewtonLogin.isEnabled = !show
+        binding.loadingOverlay.animate().cancel()
         if (show) {
             binding.loadingOverlay.visibility = View.VISIBLE
             binding.tvLoadingStatus.text = status
             binding.loadingOverlay.alpha = 1f
         } else {
-            binding.loadingOverlay.animate().alpha(0f).setDuration(200).withEndAction {
-                binding.loadingOverlay.visibility = View.GONE
-            }.start()
+            binding.loadingOverlay.visibility = View.GONE
+            binding.loadingOverlay.alpha = 0f
         }
     }
 
