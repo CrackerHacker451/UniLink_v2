@@ -129,6 +129,7 @@ class StorageRepository {
 
     fun uploadVaultPdf(fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
         val owner = uid() ?: return onComplete(null)
+        if (UniLinkApp.instance.contentResolver.getType(fileUri) != "application/pdf") return onComplete(null)
         file("vault_files/$owner/${UUID.randomUUID()}.pdf", fileUri, "application/pdf", onComplete)
     }
 
