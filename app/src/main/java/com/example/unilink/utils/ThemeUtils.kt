@@ -21,19 +21,23 @@ object ThemeUtils {
     private const val KEY_APP_LOCK = "app_lock_enabled"
     private const val KEY_WINTER_SNOW = "winter_snow_enabled"
 
-    private var isSessionBiometricPassed = false
+    private var unlockedUid: String? = null
+    val lockAuthenticators = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
-    fun isBiometricSessionPassed(): Boolean = isSessionBiometricPassed
+    fun isBiometricSessionPassed(): Boolean {
+        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        return uid != null && unlockedUid == uid
+    }
 
     fun setBiometricSessionPassed(passed: Boolean) {
-        isSessionBiometricPassed = passed
+        unlockedUid = if (passed) com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid else null
     }
 
     fun canAuthenticateBiometrics(context: Context): Boolean {
         return try {
             val manager = BiometricManager.from(context)
             val result = manager.canAuthenticate(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+                lockAuthenticators
             )
             result == BiometricManager.BIOMETRIC_SUCCESS
         } catch (_: Exception) {

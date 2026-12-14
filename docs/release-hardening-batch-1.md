@@ -1,0 +1,7 @@
+# Release hardening batch 1
+
+Scope: #24 app-lock startup/setting hardening, #34 Storage contracts, #38 direct read receipts, #40 bounded image decode/streaming uploads, #31 broader CI. Partial mitigation: #35 truthful deletion request instead of incomplete destructive client operation; #36 transfer input validation only; #37 membership immutability and direct message receipt authorization; #43 owned storage write paths. These are not full security certifications.
+
+Deploy storage and Firestore rules together with the updated app after emulator tests. Legacy one-level post/vault objects remain readable; existing download links are not migrated. Storage still requires human verification except owner profile upload. Private download-token lifecycle, project attachment message integration, legacy team clients, group per-user read receipts, background app relock, complete server-side deletion, server-authoritative wallet ledger, live push origin, authenticated TURN and signing are separate remaining tasks. No production deployment or real user data mutation performed.
+
+Validation: first message atomic batch, recipient-only receipt changes, membership immutability, full unit test run. Device checks: lock cancellation and device PIN, explicit deletion request, first chat image, failed uploads, 48MP photos, PDF, team and Dare uploads, unread counts and offline state. Do not close issues until the applicable integration tests and deployment checks pass.

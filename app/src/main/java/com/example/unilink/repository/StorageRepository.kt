@@ -1,278 +1,151 @@
 package com.example.unilink.repository
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Base64
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.example.unilink.UniLinkApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageReference
+import com.google.firebase.storage.StorageMetadata
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.math.min
 
 class StorageRepository {
-    private val storage: FirebaseStorage? by lazy {
+    companion object {
+        private val worker = Executors.newFixedThreadPool(2)
+        private const val MAX_VIDEO = 100L * 1024 * 1024
+    }
+    private val storage by lazy { runCatching { FirebaseStorage.getInstance() }.getOrNull() }
+    private val main = Handler(Looper.getMainLooper())
+    private fun uid() = FirebaseAuth.getInstance().currentUser?.uid
+    private fun metadata(type: String) = StorageMetadata.Builder().setContentType(type).build()
+
+    private fun compact(uri: Uri, width: Int, height: Int): ByteArray? {
+        val resolver = UniLinkApp.instance.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val boundsStream = resolver.openInputStream(uri) ?: return null
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > width * 2 || bounds.outHeight / sample > height * 2) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
+        var scaled: Bitmap? = null
         try {
-            FirebaseStorage.getInstance()
-        } catch (e: Exception) {
-            Log.e("StorageRepository", "FirebaseStorage init failed: ${e.message}")
-            null
+            val ratio = min(1f, min(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height))
+            val output = if (ratio < 1f) Bitmap.createScaledBitmap(bitmap,
+                (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                (bitmap.height * ratio).toInt().coerceAtLeast(1), true) else bitmap
+            scaled = output
+            return ByteArrayOutputStream().use { buffer ->
+                if (!output.compress(Bitmap.CompressFormat.JPEG, 85, buffer)) return null
+                buffer.toByteArray().takeIf { it.size <= 8 * 1024 * 1024 }
+            }
+        } finally {
+            scaled?.takeIf { it !== bitmap }?.recycle()
+            bitmap.recycle()
         }
     }
 
-    private fun getCompactBytesFromUri(uri: Uri, maxWidth: Int = 1920, maxHeight: Int = 1920): ByteArray? {
+    private fun image(path: String, uri: Uri, width: Int, height: Int, done: (String?) -> Unit) {
+        val owner = uid() ?: return done(null)
+        val ref = storage?.reference?.child(path) ?: return done(null)
+        worker.execute {
+            val bytes = try { compact(uri, width, height) } catch (e: Exception) {
+                Log.w("StorageRepository", "Image decode failed", e); null
+            } catch (_: OutOfMemoryError) { null }
+            main.post {
+                if (bytes == null || uid() != owner) { done(null); return@post }
+                ref.putBytes(bytes, metadata("image/jpeg"))
+                    .addOnSuccessListener {
+                        ref.downloadUrl.addOnSuccessListener { done(it.toString()) }.addOnFailureListener { done(null) }
+                    }.addOnFailureListener { Log.w("StorageRepository", "Image upload failed", it); done(null) }
+            }
+        }
+    }
+
+    private fun file(path: String, uri: Uri, type: String, done: (String?) -> Unit) {
+        if (uid() == null) return done(null)
+        val ref = storage?.reference?.child(path) ?: return done(null)
+        // Stream to Storage; server rules enforce object size and MIME policy.
+        ref.putFile(uri, metadata(type)).addOnSuccessListener {
+            ref.downloadUrl.addOnSuccessListener { done(it.toString()) }.addOnFailureListener { done(null) }
+        }.addOnFailureListener { Log.w("StorageRepository", "File upload failed", it); done(null) }
+    }
+
+    fun copyUriToCacheFile(context: Context, uri: Uri): File? {
+        var target: File? = null
         return try {
-            val resolver = UniLinkApp.instance.contentResolver
-            val inputStream = resolver.openInputStream(uri)
-            val originalBitmap = BitmapFactory.decodeStream(inputStream)
-            inputStream?.close()
-
-            if (originalBitmap != null) {
-                val scaled = scaleBitmap(originalBitmap, maxWidth, maxHeight)
-
-                // Solid white background canvas to prevent black alpha pixels
-                val resultBitmap = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(resultBitmap)
-                canvas.drawColor(android.graphics.Color.WHITE)
-                canvas.drawBitmap(scaled, 0f, 0f, null)
-
-                val outputStream = ByteArrayOutputStream()
-                resultBitmap.compress(Bitmap.CompressFormat.JPEG, 95, outputStream)
-                val bytes = outputStream.toByteArray()
-
-                if (originalBitmap != scaled) { try { originalBitmap.recycle() } catch (_: Exception) {} }
-                try { scaled.recycle() } catch (_: Exception) {}
-                try { resultBitmap.recycle() } catch (_: Exception) {}
-
-                bytes
-            } else {
-                resolver.openInputStream(uri)?.use { it.readBytes() }
-            }
-        } catch (e: Exception) {
-            Log.e("StorageRepository", "Error reading/compressing bytes from URI: ${e.message}")
-            try {
-                UniLinkApp.instance.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-
-    fun copyUriToCacheFile(context: android.content.Context, uri: Uri): java.io.File? {
-        return try {
-            val contentResolver = context.contentResolver
-            val inputStream = contentResolver.openInputStream(uri) ?: return null
-            val cacheDir = java.io.File(context.cacheDir, "daredrop_cache").apply { if (!exists()) mkdirs() }
-            val file = java.io.File(cacheDir, "vid_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.mp4")
-            val outputStream = java.io.FileOutputStream(file)
-            inputStream.use { input ->
-                outputStream.use { output ->
-                    input.copyTo(output)
+            val dest = File.createTempFile("proof_", ".mp4", context.cacheDir)
+            target = dest
+            val source = context.contentResolver.openInputStream(uri) ?: run { dest.delete(); return null }
+            source.use { input ->
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= MAX_VIDEO) { "Video too large" }
+                        output.write(buffer, 0, count)
+                    }
                 }
             }
-            file
-        } catch (e: Exception) {
-            Log.e("StorageRepository", "Error copying video URI to cache file: ${e.message}")
-            null
-        }
-    }
-
-    fun uploadDareVideo(context: android.content.Context, videoUri: Uri, onResult: (String?) -> Unit) {
-        val st = storage
-        val localFile = copyUriToCacheFile(context, videoUri)
-        val fileToUpload = if (localFile != null && localFile.exists()) Uri.fromFile(localFile) else videoUri
-
-        if (st == null) {
-            Log.e("StorageRepository", "Firebase Storage is null during video upload")
-            onResult(null)
-            return
-        }
-
-        val filename = "daredrop_videos/video_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.mp4"
-        val ref = st.reference.child(filename)
-        val metadata = com.google.firebase.storage.StorageMetadata.Builder()
-            .setContentType("video/mp4")
-            .build()
-
-        ref.putFile(fileToUpload, metadata)
-            .addOnSuccessListener {
-                ref.downloadUrl.addOnSuccessListener { downloadUri ->
-                    Log.d("StorageRepository", "Successfully uploaded video proof: $downloadUri")
-                    onResult(downloadUri.toString())
-                }.addOnFailureListener { e ->
-                    Log.e("StorageRepository", "Failed to get download URL: ${e.message}")
-                    onResult(null)
-                }
-            }
-            .addOnFailureListener { e ->
-                Log.e("StorageRepository", "Video upload failed: ${e.message}")
-                onResult(null)
-            }
-    }
-
-    fun uploadDarePhoto(photoUri: Uri, onResult: (String) -> Unit) {
-        val st = storage
-        val bytes = getCompactBytesFromUri(photoUri)
-        if (st == null || bytes == null) {
-            onResult(photoUri.toString())
-            return
-        }
-        val filename = "daredrop_photos/photo_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg"
-        val ref = st.reference.child(filename)
-
-        ref.putBytes(bytes)
-            .addOnSuccessListener {
-                ref.downloadUrl.addOnSuccessListener { downloadUri ->
-                    onResult(downloadUri.toString())
-                }.addOnFailureListener {
-                    val base64 = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-                    onResult(base64)
-                }
-            }
-            .addOnFailureListener { e ->
-                Log.e("StorageRepository", "Photo storage error: ${e.message}, using Base64 fallback")
-                val base64 = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-                onResult(base64)
-            }
-    }
-
-    private fun scaleBitmap(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
-        val width = bitmap.width
-        val height = bitmap.height
-
-        if ((width <= maxWidth) && (height <= maxHeight)) return bitmap
-
-        val aspectRatio = width.toFloat() / height.toFloat()
-        val targetWidth: Int
-        val targetHeight: Int
-
-        if (width > height) {
-            targetWidth = maxWidth
-            targetHeight = (maxWidth / aspectRatio).toInt()
-        } else {
-            targetHeight = maxHeight
-            targetWidth = (maxHeight * aspectRatio).toInt()
-        }
-
-        return Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-    }
-
-    private fun createBase64DataUrl(bytes: ByteArray, mimeType: String = "image/jpeg"): String {
-        val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        return "data:$mimeType;base64,$base64"
-    }
-
-    private fun uploadBytesToRef(
-        ref: StorageReference?,
-        bytes: ByteArray,
-        mimeType: String = "image/jpeg",
-        onComplete: (String?) -> Unit
-    ) {
-        val fallbackUrl = createBase64DataUrl(bytes, mimeType)
-
-        if (ref == null) {
-            onComplete(fallbackUrl)
-            return
-        }
-
-        ref.putBytes(bytes)
-            .addOnSuccessListener {
-                ref.downloadUrl.addOnSuccessListener { uri ->
-                    onComplete(uri.toString())
-                }.addOnFailureListener {
-                    Log.w("StorageRepository", "downloadUrl failed, using data URL fallback")
-                    onComplete(fallbackUrl)
-                }
-            }
-            .addOnFailureListener { e ->
-                Log.w("StorageRepository", "Firebase storage putBytes failed (${e.message}), using fallback")
-                onComplete(fallbackUrl)
-            }
+            dest
+        } catch (e: Exception) { target?.delete(); null }
     }
 
     fun uploadProfilePicture(uid: String, imageUri: Uri, onComplete: (String?) -> Unit) {
-        val bytes = getCompactBytesFromUri(imageUri, maxWidth = 1080, maxHeight = 1080)
-        if (bytes == null) {
-            onComplete(imageUri.toString())
-            return
-        }
-        val ref = storage?.reference?.child("profile_pictures/$uid.jpg")
-        uploadBytesToRef(ref, bytes, "image/jpeg", onComplete)
+        if (uid != this.uid()) return onComplete(null)
+        image("profile_images/$uid/avatar.jpg", imageUri, 1080, 1080, onComplete)
     }
 
     fun uploadPostImage(imageUri: Uri, onComplete: (String?) -> Unit) {
-        val bytes = getCompactBytesFromUri(imageUri, maxWidth = 1920, maxHeight = 1920)
-        if (bytes == null) {
-            onComplete(imageUri.toString())
-            return
-        }
-        val fileName = UUID.randomUUID().toString()
-        val ref = storage?.reference?.child("post_images/$fileName.jpg")
-        uploadBytesToRef(ref, bytes, "image/jpeg", onComplete)
+        val owner = uid() ?: return onComplete(null)
+        image("post_images/$owner/${UUID.randomUUID()}.jpg", imageUri, 1920, 1920, onComplete)
     }
 
     fun uploadChatImage(chatId: String, imageUri: Uri, onComplete: (String?) -> Unit) {
-        val bytes = getCompactBytesFromUri(imageUri, maxWidth = 1440, maxHeight = 1440)
-        if (bytes == null) {
-            onComplete(imageUri.toString())
-            return
-        }
-        val fileName = UUID.randomUUID().toString()
-        val ref = storage?.reference?.child("chat_images/$chatId/$fileName.jpg")
-        uploadBytesToRef(ref, bytes, "image/jpeg", onComplete)
+        if (chatId.isBlank() || chatId.contains('/')) return onComplete(null)
+        image("chat_media/$chatId/${UUID.randomUUID()}.jpg", imageUri, 1440, 1440, onComplete)
     }
 
     fun uploadTeamAttachment(teamId: String, fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
-        val bytes = getCompactBytesFromUri(fileUri, maxWidth = 1920, maxHeight = 1920)
-        if (bytes == null) {
-            onComplete(fileUri.toString())
-            return
-        }
-        val ref = storage?.reference?.child("teams/$teamId/attachments/$fileName")
-        uploadBytesToRef(ref, bytes, "application/octet-stream", onComplete)
+        val owner = uid() ?: return onComplete(null)
+        val type = UniLinkApp.instance.contentResolver.getType(fileUri) ?: return onComplete(null)
+        val key = UUID.randomUUID().toString()
+        if (type.startsWith("image/")) image("teams/$teamId/attachments/$owner/$key.jpg", fileUri, 1920, 1920, onComplete)
+        else if (type == "application/pdf") file("teams/$teamId/attachments/$owner/$key.pdf", fileUri, type, onComplete)
+        else onComplete(null)
     }
 
     fun uploadVaultPdf(fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
-        val bytes = try {
-            UniLinkApp.instance.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
-        } catch (_: Exception) {
-            null
-        }
-
-        if (bytes == null) {
-            onComplete(fileUri.toString())
-            return
-        }
-
-        val safeFileName = fileName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
-        val ref = storage?.reference?.child("vault_files/${UUID.randomUUID()}_$safeFileName")
-        
-        if (ref == null) {
-            onComplete(fileUri.toString())
-            return
-        }
-
-        ref.putBytes(bytes)
-            .addOnSuccessListener {
-                ref.downloadUrl.addOnSuccessListener { uri ->
-                    onComplete(uri.toString())
-                }.addOnFailureListener {
-                    onComplete(fileUri.toString())
-                }
-            }
-            .addOnFailureListener {
-                onComplete(fileUri.toString())
-            }
+        val owner = uid() ?: return onComplete(null)
+        file("vault_files/$owner/${UUID.randomUUID()}.pdf", fileUri, "application/pdf", onComplete)
     }
 
     fun uploadTeamBanner(teamId: String, imageUri: Uri, onComplete: (String?) -> Unit) {
-        val bytes = getCompactBytesFromUri(imageUri, maxWidth = 800, maxHeight = 500)
-        if (bytes == null) {
-            onComplete(imageUri.toString())
-            return
-        }
-        val ref = storage?.reference?.child("teams/$teamId/banner/cover.jpg")
-        uploadBytesToRef(ref, bytes, "image/jpeg", onComplete)
+        val owner = uid() ?: return onComplete(null)
+        image("teams/$teamId/banner/$owner/cover.jpg", imageUri, 800, 500, onComplete)
+    }
+
+    fun uploadDareVideo(context: Context, videoUri: Uri, onResult: (String?) -> Unit) {
+        val owner = uid() ?: return onResult(null)
+        val type = context.contentResolver.getType(videoUri) ?: return onResult(null)
+        if (type !in setOf("video/mp4", "video/quicktime", "video/webm")) return onResult(null)
+        file("dare_media/$owner/${UUID.randomUUID()}", videoUri, type, onResult)
+    }
+
+    fun uploadDarePhoto(photoUri: Uri, onResult: (String) -> Unit) {
+        val owner = uid() ?: return onResult("")
+        image("dare_media/$owner/${UUID.randomUUID()}.jpg", photoUri, 1920, 1920) { onResult(it.orEmpty()) }
     }
 }

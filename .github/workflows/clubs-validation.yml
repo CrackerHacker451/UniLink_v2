@@ -1,8 +1,8 @@
-name: Campus Clubs validation
+name: Android and Firebase validation
 on:
   pull_request:
   push:
-    branches: [feature/campus-clubs]
+    branches: [main, feature/campus-clubs]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +35,7 @@ jobs:
           java-version: '21'
       - run: chmod +x gradlew
       - run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-      - run: ./gradlew :app:testDebugUnitTest --tests 'com.example.unilink.utils.WallpaperChoiceTest' --no-daemon --stacktrace
+      - run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
         with:

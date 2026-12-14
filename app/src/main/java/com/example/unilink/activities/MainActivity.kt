@@ -67,6 +67,11 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {}
         super.onCreate(savedInstanceState)
 
+        if (auth.currentUser != null && ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
+            startActivity(Intent(this, SplashActivity::class.java))
+            finish()
+            return
+        }
         if (auth.currentUser == null) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
