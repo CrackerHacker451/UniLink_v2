@@ -153,7 +153,7 @@ class ChatActivity : AppCompatActivity() {
             val rName = binding.tvChatReceiverName.text.toString()
 
             val intent = Intent(this, VideoCallActivity::class.java).apply {
-                putExtra("channelId", cid)
+                putExtra("channelId", "call_" + java.util.UUID.randomUUID().toString())
                 putExtra("partnerId", rid)
                 putExtra("partnerName", rName)
                 putExtra("isOffer", true)
