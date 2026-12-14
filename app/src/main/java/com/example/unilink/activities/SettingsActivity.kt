@@ -219,6 +219,14 @@ class SettingsActivity : AppCompatActivity() {
             root.setOnClickListener { applyThemeAndRestart(ThemeUtils.THEME_WINTER) }
         }
 
+        binding.themeGlacier.apply {
+            viewColor.setBackgroundResource(R.drawable.bg_theme_glacier_swatch)
+            cardThemeColor.contentDescription = "Glacier Frost theme"
+            cardThemeColor.strokeColor = if (activeTheme == ThemeUtils.THEME_GLACIER)
+                getColor(R.color.glacier_ice) else inactiveColor
+            root.setOnClickListener { applyThemeAndRestart(ThemeUtils.THEME_GLACIER) }
+        }
+
         binding.themeWhite.apply {
             root.visibility = android.view.View.VISIBLE
             viewColor.setBackgroundColor(getColor(R.color.white))
@@ -265,7 +273,7 @@ class SettingsActivity : AppCompatActivity() {
         if (ThemeUtils.getSelectedTheme(this) == themeName) return
 
         ThemeUtils.saveTheme(this, themeName)
-        Toast.makeText(this, "Applied $themeName Theme!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (themeName == ThemeUtils.THEME_GLACIER) "Glacier Frost applied" else "Applied $themeName Theme!", Toast.LENGTH_SHORT).show()
 
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -289,7 +297,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchDarkMode.isChecked = (currentTheme == "Dark")
         binding.switchAppLock.isChecked = ThemeUtils.isAppLockEnabled(this)
         binding.switchAuraParticles.isChecked = com.example.unilink.utils.PrefsUtils.isAuraEnabled(this)
-        binding.rlWinterSnow.visibility = if (currentTheme == ThemeUtils.THEME_WINTER) android.view.View.VISIBLE else android.view.View.GONE
+        binding.rlWinterSnow.visibility = if (ThemeUtils.isSnowTheme(this)) android.view.View.VISIBLE else android.view.View.GONE
         binding.switchWinterSnow.isChecked = ThemeUtils.isWinterSnowEnabled(this)
 
         userRepository.getCurrentUser { user ->
