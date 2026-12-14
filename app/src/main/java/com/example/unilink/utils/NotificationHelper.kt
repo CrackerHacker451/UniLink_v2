@@ -136,8 +136,8 @@ object NotificationHelper {
             .setLights(android.graphics.Color.GREEN, 3000, 3000)
             .setAutoCancel(true)
             .setTimeoutAfter(60_000L)
-            .setFullScreenIntent(answerPendingIntent, true)
-            .addAction(android.R.drawable.ic_menu_call, "Answer 📞", answerPendingIntent)
+            .setContentIntent(answerPendingIntent)
+            .addAction(android.R.drawable.ic_menu_call, "Answer", answerPendingIntent)
 
         notificationManager.notify(777, builder.build())
     }

@@ -2,211 +2,239 @@ package com.example.unilink.activities
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
 import coil.load
 import coil.transform.CircleCropTransformation
+import com.example.unilink.R
 import com.example.unilink.databinding.ActivityVideoCallBinding
 import com.example.unilink.webrtc.WebRtcClient
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
-import org.webrtc.AudioTrack
-import org.webrtc.DataChannel
-import org.webrtc.IceCandidate
-import org.webrtc.MediaStream
-import org.webrtc.PeerConnection
-import org.webrtc.RtpTransceiver
-import org.webrtc.SdpObserver
-import org.webrtc.SessionDescription
-import org.webrtc.VideoTrack
+import com.google.firebase.firestore.ListenerRegistration
+import org.webrtc.*
+import java.util.Locale
 
 class VideoCallActivity : AppCompatActivity() {
-
     private lateinit var binding: ActivityVideoCallBinding
-    private var webRtcClient: WebRtcClient? = null
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
-
+    private val handler = Handler(Looper.getMainLooper())
+    private var rtc: WebRtcClient? = null
+    private var callListener: ListenerRegistration? = null
+    private var iceListener: ListenerRegistration? = null
+    private var remoteTrack: VideoTrack? = null
     private var channelId = ""
-    private var isOffer = false
     private var partnerId = ""
-    private var isRemoteSdpSet = false
-    private val pendingIceCandidates = mutableListOf<IceCandidate>()
-
-    private var callDurationSeconds = 0
-    private val durationHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val durationRunnable = object : Runnable {
+    private var uid = ""
+    private var isOffer = false
+    private var random = false
+    private var closing = false
+    private var remoteSdpSet = false
+    private var remoteSdpPending = false
+    private var localPublished = false
+    private var connectedAt = 0L
+    private var connected = false
+    private var audioConfigured = false
+    private var previousMode = AudioManager.MODE_NORMAL
+    private var previousSpeaker = false
+    private var speaker = true
+    private var cameraOn = true
+    private var remoteCameraOn = true
+    private var renderersInitialized = false
+    private val outgoing = ArrayList<IceCandidate>()
+    private val incoming = ArrayList<IceCandidate>()
+    private val terminal = setOf("ended_by_user", "skipped", "declined", "ended", "failed")
+    private val callRef get() = db.collection("calls").document(channelId)
+    private val audio get() = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val tick = object : Runnable {
         override fun run() {
-            callDurationSeconds++
-            val mins = callDurationSeconds / 60
-            val secs = callDurationSeconds % 60
-            binding.tvDuration.text = String.format("%02d:%02d", mins, secs)
-            durationHandler.postDelayed(this, 1000)
+            if (closing || connectedAt == 0L) return
+            val seconds = (SystemClock.elapsedRealtime() - connectedAt) / 1000
+            binding.tvDuration.text = String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
+            handler.postDelayed(this, 1000)
+        }
+    }
+    private val timeout = Runnable { if (!closing && !connected) finishCall("failed", "Connection timed out. Try calling again.") }
+
+    private fun ui(action: () -> Unit) = runOnUiThread {
+        if (!closing && !isFinishing && !isDestroyed) action()
+    }
+    private fun status(text: String, color: Int = 0xFFB5C8D7.toInt()) {
+        binding.tvCallStatus.text = text
+        binding.tvCallStatus.setTextColor(color)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        binding = ActivityVideoCallBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        channelId = intent.getStringExtra("channelId").orEmpty()
+        partnerId = intent.getStringExtra("partnerId").orEmpty()
+        uid = auth.currentUser?.uid.orEmpty()
+        isOffer = intent.getBooleanExtra("isOffer", false)
+        random = channelId.startsWith("session_") || intent.getBooleanExtra("isRandomMatch", false)
+        if (uid.isBlank() || partnerId.isBlank() || partnerId == uid || channelId.isBlank() ||
+            channelId.length > 180 || channelId.contains('/')) {
+            Toast.makeText(this, "Invalid or expired call", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        com.example.unilink.utils.NotificationHelper.cancelCallNotification(this)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.topBar.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> { topMargin = bars.top + dp(12) }
+            binding.controlsDock.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> { bottomMargin = bars.bottom + dp(12) }
+            insets
+        }
+        binding.tvPartnerName.text = intent.getStringExtra("partnerName") ?: "Campus peer"
+        binding.tvCallTypeBadge.text = if (random) "SPEEDLINK" else "VIDEO CALL"
+        binding.btnSkipPeer.visibility = if (random) View.VISIBLE else View.GONE
+        status(if (isOffer) "Calling…" else "Connecting…")
+        com.example.unilink.repository.UserRepository().getUserById(partnerId) { user ->
+            ui {
+                user?.name?.takeIf { it.isNotBlank() }?.let { binding.tvPartnerName.text = it }
+                user?.profileImageUrl?.let { binding.ivPartnerAvatar.load(it) { transformations(CircleCropTransformation()) } }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { finishCall("ended_by_user") }
+        })
+        setupControls()
+        controlsEnabled(false)
+        if (isOffer || random) requestMedia()
+        else {
+            // A stale notification must not start the camera or microphone.
+            callRef.get(com.google.firebase.firestore.Source.SERVER).addOnCompleteListener(this) { task ->
+                ui {
+                    val doc = if (task.isSuccessful) task.result else null
+                    val created = doc?.getTimestamp("createdAt")?.toDate()?.time
+                    val expired = created != null && System.currentTimeMillis() - created > 60_000L
+                    if (doc == null || !doc.exists() || doc.getString("status") != "active" ||
+                        doc.getString("callerId") != partnerId || doc.getString("calleeId") != uid ||
+                        doc.get("offer") == null || doc.get("answer") != null || expired) {
+                        finishCall(null, "This call is no longer available.")
+                    } else requestMedia()
+                }
+            }
         }
     }
 
-    private var remoteSdpListener: com.google.firebase.firestore.ListenerRegistration? = null
-    private var iceCandidatesListener: com.google.firebase.firestore.ListenerRegistration? = null
-
-    private val sdpObserver = object : SdpObserver {
-        override fun onCreateSuccess(sdp: SessionDescription) {
-            webRtcClient?.setLocalDescription(sdp, this)
-            val data = if (isOffer) {
-                mapOf(
-                    "offer" to mapOf(
-                        "type" to sdp.type.canonicalForm(),
-                        "description" to sdp.description
-                    ),
-                    "callerId" to auth.currentUser?.uid,
-                    "calleeId" to partnerId,
-                    "status" to "active"
-                )
-            } else {
-                mapOf(
-                    "answer" to mapOf(
-                        "type" to sdp.type.canonicalForm(),
-                        "description" to sdp.description
-                    ),
-                    "calleeId" to auth.currentUser?.uid,
-                    "status" to "active"
-                )
-            }
-            if (channelId.isEmpty()) return
-            db.collection("calls").document(channelId).set(data, SetOptions.merge()).addOnSuccessListener {
-            if (isOffer && partnerId.isNotEmpty()) {
-                val myUid = auth.currentUser?.uid ?: ""
-                if (myUid.isNotEmpty()) {
-                    db.collection("users").document(myUid).get().addOnSuccessListener { myDoc ->
-                        val callerName = myDoc.getString("name") ?: "Campus Peer"
-                        val isRandom = channelId.startsWith("session_")
-                        val notifTitle = if (isRandom) "⚡ Random SpeedLink Match from $callerName" else "🎥 Personal Video Call from $callerName"
-                        val notifBody = if (isRandom) "Incoming random peer video connect!" else "$callerName is calling you for a personal video call..."
-                        com.example.unilink.repository.NotificationRepository().sendNotification(
-                            receiverUid = partnerId,
-                            type = "video_call",
-                            title = notifTitle,
-                            message = notifBody,
-                            targetId = channelId
-                        )
-                    }
-                }
-            }
-            }.addOnFailureListener { Log.w("VideoCall", "Call signaling write failed") }
-        }
-
-        override fun onSetSuccess() {
-            Log.d("WebRTC", "SDP Set Success")
-            runOnUiThread {
-                if (isRemoteSdpSet && pendingIceCandidates.isNotEmpty()) {
-                    pendingIceCandidates.forEach { webRtcClient?.addIceCandidate(it) }
-                    pendingIceCandidates.clear()
-                }
-            }
-        }
-
-        override fun onCreateFailure(s: String?) {
-            Log.e("WebRTC", "SDP Create Failure: $s")
-        }
-
-        override fun onSetFailure(s: String?) {
-            Log.e("WebRTC", "SDP Set Failure: $s")
-        }
+    private fun requestMedia() {
+        if (checkPermissions()) initRtc()
+        else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 101)
     }
 
-    private val peerConnectionObserver = object : PeerConnection.Observer {
-        override fun onIceCandidate(candidate: IceCandidate) {
-            val myUid = auth.currentUser?.uid ?: return
-            if (isFinishing || isDestroyed || channelId.isEmpty()) return
-
-            val candidateData = hashMapOf(
-                "sdpMid" to candidate.sdpMid,
-                "sdpMLineIndex" to candidate.sdpMLineIndex,
-                "candidate" to candidate.sdp,
-                "senderId" to myUid
-            )
-
-            db.collection("calls").document(channelId)
-                .collection("candidates").add(candidateData)
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun controlsEnabled(enabled: Boolean) {
+        binding.btnMute.isEnabled = enabled
+        binding.btnCamera.isEnabled = enabled
+        binding.btnSwitchCamera.isEnabled = enabled
+        binding.btnSpeaker.isEnabled = enabled
+    }
+    private fun setupControls() {
+        binding.btnEndCall.setOnClickListener { finishCall("ended_by_user") }
+        binding.btnMute.setOnClickListener {
+            val client = rtc ?: return@setOnClickListener
+            client.toggleAudio()
+            val muted = client.isAudioMuted()
+            binding.btnMute.setImageResource(if (muted) R.drawable.ic_call_mic_off else R.drawable.ic_call_mic)
+            binding.btnMute.contentDescription = if (muted) "Unmute microphone" else "Mute microphone"
+            tint(binding.btnMute, muted)
         }
-
-        override fun onTrack(transceiver: RtpTransceiver?) {
-            super.onTrack(transceiver)
-            val track = transceiver?.receiver?.track()
-            if (track is AudioTrack) {
-                try {
-                    track.setEnabled(true)
-                    track.setVolume(1.0)
-                } catch (e: Exception) {
-                    Log.e("VideoCall", "Error enabling remote audio track", e)
-                }
+        binding.btnCamera.setOnClickListener {
+            val client = rtc ?: return@setOnClickListener
+            if (!client.setCameraEnabled(!cameraOn)) {
+                Toast.makeText(this, "Camera unavailable", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-            if (track is VideoTrack) {
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    try {
-                        track.setEnabled(true)
-                        track.removeSink(binding.remoteVideoView)
-                        track.addSink(binding.remoteVideoView)
-                        binding.remoteVideoView.visibility = android.view.View.VISIBLE
-                    } catch (e: Exception) {
-                        Log.e("VideoCall", "Error attaching video track sink", e)
-                    }
-                    setConnectedState()
-                }
-            }
+            cameraOn = !cameraOn
+            binding.localVideoView.visibility = if (cameraOn) View.VISIBLE else View.INVISIBLE
+            binding.tvCameraOff.visibility = if (cameraOn) View.GONE else View.VISIBLE
+            binding.btnCamera.setImageResource(if (cameraOn) R.drawable.ic_call_video else R.drawable.ic_call_video_off)
+            binding.btnCamera.contentDescription = if (cameraOn) "Turn camera off" else "Turn camera on"
+            binding.btnSwitchCamera.isEnabled = cameraOn
+            tint(binding.btnCamera, !cameraOn)
+            if (localPublished) callRef.update(if (isOffer) "callerCamera" else "calleeCamera", cameraOn)
         }
+        binding.btnSwitchCamera.setOnClickListener {
+            rtc?.switchCamera { front -> ui { binding.localVideoView.setMirror(front) } }
+        }
+        binding.btnSpeaker.setOnClickListener {
+            try {
+                speaker = !speaker
+                audio.isSpeakerphoneOn = speaker
+                speaker = audio.isSpeakerphoneOn
+                binding.btnSpeaker.contentDescription = if (speaker) "Switch to earpiece" else "Switch to speaker"
+                tint(binding.btnSpeaker, speaker)
+            } catch (_: Exception) { Toast.makeText(this, "Audio route unavailable", Toast.LENGTH_SHORT).show() }
+        }
+        binding.btnSkipPeer.setOnClickListener {
+            if (!random || closing) return@setOnClickListener
+            val next = Intent(this, RandomMatchActivity::class.java).putExtra("skipPartnerId", partnerId)
+            finishCall("skipped")
+            startActivity(next)
+        }
+    }
+    private fun tint(button: com.google.android.material.floatingactionbutton.FloatingActionButton, active: Boolean) {
+        button.backgroundTintList = ColorStateList.valueOf(if (active) 0xFF315E68.toInt() else 0xFF263849.toInt())
+    }
 
+    private val observer = object : PeerConnection.Observer {
+        override fun onIceCandidate(candidate: IceCandidate) = ui {
+            if (localPublished) sendCandidate(candidate) else if (outgoing.size < 256) outgoing.add(candidate)
+        }
+        override fun onTrack(transceiver: RtpTransceiver?) { attachTrack(transceiver?.receiver?.track()) }
         override fun onAddStream(stream: MediaStream) {
-            if (stream.audioTracks.isNotEmpty()) {
-                try {
-                    stream.audioTracks[0].setEnabled(true)
-                    stream.audioTracks[0].setVolume(1.0)
-                } catch (e: Exception) {
-                    Log.e("VideoCall", "Error enabling remote audio stream", e)
-                }
-            }
-            if (stream.videoTracks.isNotEmpty()) {
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    try {
-                        stream.videoTracks[0].setEnabled(true)
-                        stream.videoTracks[0].removeSink(binding.remoteVideoView)
-                        stream.videoTracks[0].addSink(binding.remoteVideoView)
-                        binding.remoteVideoView.visibility = android.view.View.VISIBLE
-                    } catch (e: Exception) {
-                        Log.e("VideoCall", "Error attaching video stream sink", e)
+            stream.audioTracks.firstOrNull()?.let(::attachTrack)
+            stream.videoTracks.firstOrNull()?.let(::attachTrack)
+        }
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = ui {
+            when (state) {
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
+                    connected = true
+                    handler.removeCallbacks(timeout)
+                    status("Connected", 0xFF75E0CB.toInt())
+                    if (connectedAt == 0L) {
+                        connectedAt = SystemClock.elapsedRealtime()
+                        binding.tvDuration.visibility = View.VISIBLE
+                        handler.post(tick)
                     }
-                    setConnectedState()
                 }
+                PeerConnection.IceConnectionState.DISCONNECTED -> {
+                    connected = false
+                    status("Reconnecting…", 0xFFFFC66D.toInt())
+                    handler.removeCallbacks(timeout)
+                    handler.postDelayed(timeout, 20_000)
+                }
+                PeerConnection.IceConnectionState.FAILED, PeerConnection.IceConnectionState.CLOSED ->
+                    finishCall("failed", "Connection lost. Try calling again.")
+                PeerConnection.IceConnectionState.CHECKING -> status("Connecting…")
+                else -> Unit
             }
         }
-
         override fun onIceCandidatesRemoved(p0: Array<out IceCandidate>?) {}
         override fun onSignalingChange(p0: PeerConnection.SignalingState?) {}
-        override fun onIceConnectionChange(p0: PeerConnection.IceConnectionState?) {
-            runOnUiThread {
-                when (p0) {
-                    PeerConnection.IceConnectionState.CONNECTED -> {
-                        setConnectedState()
-                    }
-                    PeerConnection.IceConnectionState.DISCONNECTED,
-                    PeerConnection.IceConnectionState.CLOSED,
-                    PeerConnection.IceConnectionState.FAILED -> {
-                        binding.tvCallStatus.text = "Disconnected"
-                        binding.tvCallStatus.setTextColor(android.graphics.Color.RED)
-                    }
-                    else -> {}
-                }
-            }
-        }
-
         override fun onIceConnectionReceivingChange(p0: Boolean) {}
         override fun onIceGatheringChange(p0: PeerConnection.IceGatheringState?) {}
         override fun onRemoveStream(p0: MediaStream?) {}
@@ -214,256 +242,218 @@ class VideoCallActivity : AppCompatActivity() {
         override fun onRenegotiationNeeded() {}
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        binding = ActivityVideoCallBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-
-        com.example.unilink.utils.NotificationHelper.cancelCallNotification(this)
-        setupAudioManager()
-
-        channelId = intent.getStringExtra("channelId") ?: ""
-        isOffer = intent.getBooleanExtra("isOffer", false)
-        val partnerName = intent.getStringExtra("partnerName") ?: "Campus Peer"
-        partnerId = intent.getStringExtra("partnerId") ?: ""
-
-        val isRandomMatch = intent.getBooleanExtra("isRandomMatch", false) || channelId.startsWith("session_")
-
-        binding.tvCallTypeBadge.text = "KStream ⚡"
-        if (isRandomMatch) {
-            binding.tvCallTypeBadge.setTextColor(android.graphics.Color.parseColor("#F472B6"))
-            binding.btnSkipPeer.visibility = android.view.View.VISIBLE
-        } else {
-            binding.tvCallTypeBadge.setTextColor(android.graphics.Color.parseColor("#10B981"))
-            binding.btnSkipPeer.visibility = android.view.View.GONE
+    private fun attachTrack(track: MediaStreamTrack?) = ui {
+        when (track) {
+            is AudioTrack -> { track.setEnabled(true); track.setVolume(1.0) }
+            is VideoTrack -> {
+                remoteTrack?.removeSink(binding.remoteVideoView)
+                remoteTrack = track
+                track.setEnabled(true)
+                track.addSink(binding.remoteVideoView)
+                renderRemote()
+            }
         }
+    }
+    private fun renderRemote() {
+        val visible = remoteTrack != null && remoteCameraOn
+        binding.remoteVideoView.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        binding.tvRemotePlaceholder.visibility = if (visible) View.GONE else View.VISIBLE
+        binding.tvRemotePlaceholder.text = if (!remoteCameraOn) "Peer camera is off" else "Waiting for video"
+    }
 
-        binding.tvPartnerName.text = partnerName
-        if (partnerId.isNotEmpty()) {
-            com.example.unilink.repository.UserRepository().getUserById(partnerId) { user ->
-                if (!isFinishing && !isDestroyed) {
-                    user?.profileImageUrl?.let {
-                        binding.ivPartnerAvatar.load(it) {
-                            transformations(CircleCropTransformation())
-                        }
-                    }
+    private fun initRtc() {
+        if (closing || rtc != null) return
+        try {
+            previousMode = audio.mode
+            previousSpeaker = audio.isSpeakerphoneOn
+            audioConfigured = true
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            audio.isSpeakerphoneOn = true
+            speaker = audio.isSpeakerphoneOn
+            tint(binding.btnSpeaker, speaker)
+            val client = WebRtcClient(this, observer)
+            rtc = client
+            client.createPeerConnection(listOf(
+                PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("turn:openrelay.metered.ca:80").setUsername("openrelayproject").setPassword("openrelayproject").createIceServer(),
+                PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443").setUsername("openrelayproject").setPassword("openrelayproject").createIceServer()
+            ))
+            val egl = client.getEglContext()
+            binding.remoteVideoView.init(egl, null)
+            renderersInitialized = true
+            binding.remoteVideoView.setEnableHardwareScaler(true)
+            binding.localVideoView.setZOrderMediaOverlay(true)
+            binding.localVideoView.init(egl, null)
+            binding.localVideoView.setMirror(true)
+            client.startLocalVideo(binding.localVideoView)
+            if (!client.hasLocalMedia()) {
+                finishCall("failed", "Camera or microphone could not start.")
+                return
+            }
+            controlsEnabled(true)
+            listen()
+            handler.postDelayed(timeout, 45_000)
+            if (isOffer) client.createOffer(createObserver())
+        } catch (e: Exception) {
+            Log.w("VideoCall", "Media initialization failed", e)
+            finishCall("failed", "Camera or microphone could not start.")
+        }
+    }
+
+    private fun createObserver(): SdpObserver = object : SdpObserver {
+        override fun onCreateSuccess(sdp: SessionDescription) = ui {
+            rtc?.setLocalDescription(sdp, object : SdpObserver {
+                override fun onCreateSuccess(p0: SessionDescription?) {}
+                override fun onCreateFailure(p0: String?) {}
+                override fun onSetSuccess() = ui { publishSdp(sdp) }
+                override fun onSetFailure(p0: String?) = ui { finishCall("failed", "Call setup failed.") }
+            })
+        }
+        override fun onSetSuccess() {}
+        override fun onCreateFailure(p0: String?) = ui { finishCall("failed", "Call setup failed.") }
+        override fun onSetFailure(p0: String?) = ui { finishCall("failed", "Call setup failed.") }
+    }
+
+    private fun publishSdp(sdp: SessionDescription) {
+        val payload = mapOf("type" to sdp.type.canonicalForm(), "description" to sdp.description)
+        // Never revive a call that has already ended; unique direct-call IDs prevent stale SDP.
+        db.runTransaction { tx ->
+            val doc = tx.get(callRef)
+            if (doc.getString("status") in terminal) return@runTransaction false
+            if (isOffer) {
+                if (doc.exists()) return@runTransaction false
+                tx.set(callRef, mapOf("offer" to payload, "callerId" to uid, "calleeId" to partnerId,
+                    "callerCamera" to cameraOn, "status" to "active", "createdAt" to FieldValue.serverTimestamp()))
+            } else {
+                if (!doc.exists() || doc.getString("status") != "active" ||
+                    doc.getString("callerId") != partnerId || doc.getString("calleeId") != uid) return@runTransaction false
+                tx.update(callRef, mapOf("answer" to payload, "calleeCamera" to cameraOn))
+            }
+            true
+        }.addOnSuccessListener { accepted -> ui {
+            if (!accepted) { finishCall(null, "This call is no longer available."); return@ui }
+            localPublished = true
+            callRef.update(if (isOffer) "callerCamera" else "calleeCamera", cameraOn)
+            outgoing.forEach(::sendCandidate)
+            outgoing.clear()
+            if (isOffer && !random) {
+                com.example.unilink.repository.NotificationRepository().sendNotification(
+                    receiverUid = partnerId, type = "video_call", title = "Incoming video call",
+                    message = "A campus peer is calling", targetId = channelId)
+            }
+        }}.addOnFailureListener { ui { finishCall("failed", "Could not connect to signaling server.") } }
+    }
+
+    private fun listen() {
+        callListener = callRef.addSnapshotListener { doc, error -> ui {
+            if (error != null) { finishCall("failed", "Signaling unavailable."); return@ui }
+            if (doc == null || !doc.exists()) return@ui
+            val expectedCaller = if (isOffer) uid else partnerId
+            val expectedCallee = if (isOffer) partnerId else uid
+            if (doc.getString("callerId") != expectedCaller || doc.getString("calleeId") != expectedCallee) {
+                finishCall(null, "Invalid call participants."); return@ui
+            }
+            if (doc.getString("status") in terminal) {
+                finishCall(null, "Call ended"); return@ui
+            }
+            remoteCameraOn = doc.getBoolean(if (isOffer) "calleeCamera" else "callerCamera") ?: true
+            renderRemote()
+            if (remoteSdpSet || remoteSdpPending) return@ui
+            val key = if (isOffer) "answer" else "offer"
+            val description = (doc.get(key) as? Map<*, *>)?.get("description") as? String ?: return@ui
+            remoteSdpPending = true
+            val type = if (isOffer) SessionDescription.Type.ANSWER else SessionDescription.Type.OFFER
+            rtc?.setRemoteDescription(SessionDescription(type, description), object : SdpObserver {
+                override fun onCreateSuccess(p0: SessionDescription?) {}
+                override fun onCreateFailure(p0: String?) {}
+                override fun onSetSuccess() = ui {
+                    remoteSdpSet = true
+                    remoteSdpPending = false
+                    incoming.forEach { rtc?.addIceCandidate(it) }
+                    incoming.clear()
+                    if (!isOffer) rtc?.createAnswer(createObserver())
                 }
+                override fun onSetFailure(p0: String?) = ui { finishCall("failed", "Could not negotiate call.") }
+            })
+        }}
+        iceListener = callRef.collection("candidates").addSnapshotListener { snap, error -> ui {
+            if (error != null || snap == null) return@ui
+            snap.documentChanges.filter { it.type == DocumentChange.Type.ADDED }.forEach { change ->
+                val data = change.document
+                if (data.getString("senderId") != partnerId) return@forEach
+                val sdp = data.getString("candidate") ?: return@forEach
+                val index = data.getLong("sdpMLineIndex")?.toInt() ?: return@forEach
+                val candidate = IceCandidate(data.getString("sdpMid"), index, sdp)
+                if (remoteSdpSet) rtc?.addIceCandidate(candidate) else if (incoming.size < 256) incoming.add(candidate)
+            }
+        }}
+    }
+
+    private fun sendCandidate(candidate: IceCandidate) {
+        callRef.collection("candidates").add(mapOf("senderId" to uid, "sdpMid" to candidate.sdpMid,
+            "sdpMLineIndex" to candidate.sdpMLineIndex, "candidate" to candidate.sdp))
+    }
+
+    private fun finishCall(newStatus: String?, message: String? = null) {
+        if (closing) return
+        closing = true
+        handler.removeCallbacksAndMessages(null)
+        if (newStatus != null && channelId.isNotBlank() && uid.isNotBlank() && partnerId.isNotBlank()) {
+            db.runTransaction { tx ->
+                val doc = tx.get(callRef)
+                val caller = if (isOffer) uid else partnerId
+                val callee = if (isOffer) partnerId else uid
+                if (doc.exists() && doc.getString("callerId") == caller && doc.getString("calleeId") == callee &&
+                    doc.getString("status") !in terminal) {
+                    tx.update(callRef, mapOf("status" to newStatus, "endedAt" to FieldValue.serverTimestamp()))
+                } else if (!doc.exists() && isOffer) {
+                    // Tombstone prevents an in-flight offer write from creating a ghost call.
+                    tx.set(callRef, mapOf("callerId" to caller, "calleeId" to callee,
+                        "status" to newStatus, "endedAt" to FieldValue.serverTimestamp()))
+                }
+                null
             }
         }
-
-        setupClickListeners()
-
-        if (checkPermissions()) {
-            initWebRtc()
-        } else {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 101)
-        }
-    }
-
-    private fun setConnectedState() {
-        binding.tvCallStatus.text = "KStream ⚡"
-        binding.tvCallStatus.setTextColor(android.graphics.Color.parseColor("#22D3EE"))
-        binding.tvDuration.visibility = android.view.View.VISIBLE
-        startTimer()
-    }
-
-    private fun setupClickListeners() {
-        binding.btnEndCall.setOnClickListener { endCall() }
-        binding.btnMute.setOnClickListener {
-            webRtcClient?.toggleAudio()
-            val isMuted = webRtcClient?.isAudioMuted() ?: false
-            binding.btnMute.setImageResource(if (isMuted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_btn_speak_now)
-            Toast.makeText(this, if (isMuted) "Audio Muted" else "Audio Unmuted", Toast.LENGTH_SHORT).show()
-        }
-        binding.btnSwitchCamera.setOnClickListener {
-            webRtcClient?.switchCamera()
-            Toast.makeText(this, "Camera Switched 🔄", Toast.LENGTH_SHORT).show()
-        }
-        binding.btnSkipPeer.setOnClickListener {
-            com.example.unilink.utils.HapticUtils.playSelection(it)
-            durationHandler.removeCallbacks(durationRunnable)
-            if (channelId.isNotEmpty()) {
-                db.collection("calls").document(channelId).update("status", "skipped")
-            }
-            Toast.makeText(this, "Skipping to next peer... ⏭️", Toast.LENGTH_SHORT).show()
-            val intent = android.content.Intent(this, RandomMatchActivity::class.java).apply {
-                putExtra("skipPartnerId", partnerId)
-            }
-            startActivity(intent)
-            finish()
-        }
-    }
-
-    private fun startTimer() {
-        durationHandler.removeCallbacks(durationRunnable)
-        durationHandler.postDelayed(durationRunnable, 1000)
-    }
-
-    private fun endCall() {
-        durationHandler.removeCallbacks(durationRunnable)
-        if (channelId.isNotEmpty()) {
-            db.collection("calls").document(channelId).update("status", "ended_by_user")
-        }
-        Toast.makeText(this, "Call Ended", Toast.LENGTH_SHORT).show()
+        if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         finish()
     }
 
-    private fun initWebRtc() {
-        webRtcClient = WebRtcClient(this, peerConnectionObserver)
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("turn:openrelay.metered.ca:80")
-                .setUsername("openrelayproject")
-                .setPassword("openrelayproject")
-                .createIceServer(),
-            PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443")
-                .setUsername("openrelayproject")
-                .setPassword("openrelayproject")
-                .createIceServer()
-        )
-        webRtcClient?.createPeerConnection(iceServers)
-
-        try {
-            binding.remoteVideoView.init(webRtcClient?.getEglContext(), null)
-            binding.remoteVideoView.setEnableHardwareScaler(true)
-            binding.remoteVideoView.setZOrderMediaOverlay(false)
-
-            binding.localVideoView.init(webRtcClient?.getEglContext(), null)
-            binding.localVideoView.setEnableHardwareScaler(true)
-            binding.localVideoView.setZOrderMediaOverlay(true)
-            binding.localVideoView.setMirror(true)
-        } catch (e: Exception) {
-            Log.e("VideoCall", "Error initializing SurfaceViewRenderers", e)
-        }
-
-        webRtcClient?.startLocalVideo(binding.localVideoView)
-
-        if (isOffer) {
-            webRtcClient?.createOffer(sdpObserver)
-        }
-
-        listenForRemoteSdp()
-        listenForIceCandidates()
-    }
-
-    private fun listenForRemoteSdp() {
-        if (channelId.isEmpty()) return
-        remoteSdpListener?.remove()
-        remoteSdpListener = db.collection("calls").document(channelId).addSnapshotListener { snapshot, e ->
-            if (isFinishing || isDestroyed) return@addSnapshotListener
-            if (e != null) return@addSnapshotListener
-
-            if (isRemoteSdpSet || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-
-            if (isOffer) {
-                val answer = snapshot.get("answer") as? Map<String, Any>
-                if (answer != null) {
-                    val description = answer["description"] as? String ?: return@addSnapshotListener
-                    val sdp = SessionDescription(SessionDescription.Type.ANSWER, description)
-                    webRtcClient?.setRemoteDescription(sdp, sdpObserver)
-                    isRemoteSdpSet = true
-                }
-            } else {
-                val offer = snapshot.get("offer") as? Map<String, Any>
-                if (offer != null) {
-                    val description = offer["description"] as? String ?: return@addSnapshotListener
-                    val sdp = SessionDescription(SessionDescription.Type.OFFER, description)
-                    webRtcClient?.setRemoteDescription(sdp, sdpObserver)
-                    webRtcClient?.createAnswer(sdpObserver)
-                    isRemoteSdpSet = true
-                }
-            }
-        }
-    }
-
-    private fun listenForIceCandidates() {
-        if (channelId.isEmpty()) return
-        val myUid = auth.currentUser?.uid ?: ""
-        iceCandidatesListener?.remove()
-
-        iceCandidatesListener = db.collection("calls").document(channelId)
-            .collection("candidates").addSnapshotListener { snapshot, e ->
-                if (isFinishing || isDestroyed) return@addSnapshotListener
-                if (e != null || snapshot == null) return@addSnapshotListener
-
-                snapshot.documentChanges.forEach { change ->
-                    if (change.type == com.google.firebase.firestore.DocumentChange.Type.ADDED) {
-                        val data = change.document.data
-                        val senderId = data["senderId"] as? String
-                        if (senderId != myUid) {
-                            try {
-                                val candidate = IceCandidate(
-                                    data["sdpMid"] as String,
-                                    (data["sdpMLineIndex"] as Long).toInt(),
-                                    data["candidate"] as String
-                                )
-                                if (isRemoteSdpSet) {
-                                    webRtcClient?.addIceCandidate(candidate)
-                                } else {
-                                    pendingIceCandidates.add(candidate)
-                                }
-                            } catch (e: Exception) {
-                                Log.e("WebRTC", "Error adding ICE candidate", e)
-                            }
-                        }
-                    }
-                }
-            }
-    }
-
-    private fun checkPermissions(): Boolean {
-        return ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
-               ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun checkPermissions() = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        .all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 101) {
-            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
-                initWebRtc()
-            } else {
-                Toast.makeText(this, "Camera and Microphone permissions are required", Toast.LENGTH_LONG).show()
-                finish()
-            }
+            if (checkPermissions()) initRtc()
+            else finishCall("declined", "Camera and microphone permissions are required.")
         }
     }
 
-    private fun setupAudioManager() {
-        try {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            audioManager.isMicrophoneMute = false
-            audioManager.isSpeakerphoneOn = true
-
-            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
-            audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, maxVol, 0)
-        } catch (e: Exception) {
-            Log.e("VideoCall", "Error configuring AudioManager for voice", e)
-        }
-    }
-
-    private fun resetAudioManager() {
-        try {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audioManager.mode = AudioManager.MODE_NORMAL
-            audioManager.isSpeakerphoneOn = false
-        } catch (_: Exception) {}
+    override fun onStop() {
+        super.onStop()
+        // No background recording without a foreground call service.
+        if (!isChangingConfigurations && !closing && rtc != null) finishCall("ended_by_user")
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        resetAudioManager()
-        durationHandler.removeCallbacks(durationRunnable)
-        remoteSdpListener?.remove()
-        iceCandidatesListener?.remove()
-        try {
-            webRtcClient?.close()
-        } catch (e: Exception) {
-            Log.e("VideoCall", "Error in onDestroy", e)
+        closing = true
+        handler.removeCallbacksAndMessages(null)
+        callListener?.remove()
+        iceListener?.remove()
+        if (renderersInitialized) {
+            runCatching { remoteTrack?.removeSink(binding.remoteVideoView) }
+            runCatching { rtc?.detachLocalSink(binding.localVideoView) }
+            runCatching { binding.localVideoView.release() }
+            runCatching { binding.remoteVideoView.release() }
         }
+        runCatching { rtc?.close() }
+        rtc = null
+        if (audioConfigured) {
+            runCatching { audio.isSpeakerphoneOn = previousSpeaker }
+            runCatching { audio.mode = previousMode }
+        }
+        super.onDestroy()
     }
 }
