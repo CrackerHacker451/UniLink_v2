@@ -130,6 +130,8 @@ class WinterSnowView @JvmOverloads constructor(
             val sway = sin(progress * 2.0 * PI).toFloat() * flake.driftPx
             val x = flake.xFraction * w + sway
 
+            // Keep the header, navigation and system gestures clear.
+            if (y < 76f * density || y > h - 100f * density) continue
             glowPaint.alpha = (flake.alpha * 0.35f).toInt()
             canvas.drawCircle(x, y, flake.radiusPx * 2.0f, glowPaint)
 
@@ -148,8 +150,9 @@ object WinterSnowOverlay {
         val existing = findSnowView(content)
         val shouldShow = !activity.isFinishing &&
             !activity.isDestroyed &&
-            activity::class.java.simpleName in allowedActivities &&
-            ThemeUtils.isWinterTheme(activity) &&
+            (activity::class.java.simpleName in allowedActivities ||
+                (ThemeUtils.isGlacierTheme(activity) && activity::class.java.simpleName == "MainActivity")) &&
+            ThemeUtils.isSnowTheme(activity) &&
             ThemeUtils.isWinterSnowEnabled(activity) &&
             animationsEnabled()
 

@@ -37,7 +37,14 @@ class PostAdapter : ListAdapter<Post, PostAdapter.PostViewHolder>(PostDiffCallba
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PostViewHolder {
         val binding = ItemPostBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        com.example.unilink.utils.GlacierDecoration.apply(binding.llPostMain, 20f)
+        com.example.unilink.utils.GlacierDecoration.apply(binding.btnLikeContainer, 12f, gold = true)
         return PostViewHolder(binding)
+    }
+
+    private fun resolveCardColor(context: android.content.Context, attr: Int): Int {
+        val value = TypedValue()
+        return if (context.theme.resolveAttribute(attr, value, true)) value.data else Color.TRANSPARENT
     }
 
     override fun onBindViewHolder(holder: PostViewHolder, position: Int) {
@@ -63,7 +70,7 @@ class PostAdapter : ListAdapter<Post, PostAdapter.PostViewHolder>(PostDiffCallba
 
         if (post.authorId == "system") {
             holder.binding.tvPostAuthor.text = post.authorName
-            holder.binding.llPostMain.setBackgroundResource(R.drawable.bg_tag)
+            holder.binding.llPostMain.setCardBackgroundColor(resolveCardColor(context, R.attr.tagBackgroundColor))
             holder.binding.ivPostAvatar.setImageResource(android.R.drawable.ic_popup_reminder)
             holder.binding.ivPostAvatar.imageTintList = ColorStateList.valueOf(Color.parseColor("#22D3EE"))
             holder.binding.tvPostContent.setTextColor(Color.parseColor("#22D3EE"))
@@ -73,7 +80,7 @@ class PostAdapter : ListAdapter<Post, PostAdapter.PostViewHolder>(PostDiffCallba
             holder.binding.ivPostVipBadge.visibility = View.GONE
         } else {
             holder.binding.tvPostAuthor.text = post.authorName
-            holder.binding.llPostMain.setBackgroundColor(Color.TRANSPARENT)
+            holder.binding.llPostMain.setCardBackgroundColor(resolveCardColor(context, R.attr.cardBackgroundColor))
             holder.binding.tvPostContent.setTextColor(primaryTextColor)
             holder.binding.ivPostMenu.visibility = if (post.authorId == currentUid) View.VISIBLE else View.GONE
             holder.binding.llActions.visibility = View.VISIBLE

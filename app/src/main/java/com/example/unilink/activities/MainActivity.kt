@@ -78,6 +78,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         updateBottomNavThemeColors()
+        if (ThemeUtils.isGlacierTheme(this)) {
+            com.example.unilink.utils.GlacierDecoration.apply(binding.navCard, 20f)
+            com.example.unilink.utils.GlacierDecoration.apply(binding.fabUniAI, 24f)
+            com.example.unilink.utils.GlacierDecoration.apply(binding.fabCreate, 24f)
+        }
         // A deliberate local theme selection must not be replaced by a stale profile read.
         val themeAtLaunch = ThemeUtils.getSelectedTheme(this)
 
