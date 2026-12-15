@@ -60,18 +60,22 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        binding.switchAppLock.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                showBiometricPrompt { success ->
-                    if (success) {
-                        ThemeUtils.setAppLockEnabled(this, true)
-                        Toast.makeText(this, "App Lock enabled", Toast.LENGTH_SHORT).show()
-                    } else {
-                        binding.switchAppLock.isChecked = false
-                    }
+        binding.switchAppLock.setOnCheckedChangeListener { button, isChecked ->
+            if (!button.isPressed) return@setOnCheckedChangeListener
+            if (!ThemeUtils.canAuthenticateBiometrics(this)) {
+                binding.switchAppLock.isChecked = ThemeUtils.isAppLockEnabled(this)
+                Toast.makeText(this, "Set up a device screen lock first.", Toast.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
+            binding.switchAppLock.isEnabled = false
+            showBiometricPrompt { success ->
+                binding.switchAppLock.isEnabled = true
+                if (success) {
+                    ThemeUtils.setAppLockEnabled(this, isChecked)
+                    ThemeUtils.setBiometricSessionPassed(isChecked)
+                    Toast.makeText(this, if (isChecked) "App Lock enabled" else "App Lock disabled", Toast.LENGTH_SHORT).show()
                 }
-            } else {
-                ThemeUtils.setAppLockEnabled(this, false)
+                binding.switchAppLock.isChecked = ThemeUtils.isAppLockEnabled(this)
             }
         }
 
@@ -121,6 +125,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.rlLogout.setOnClickListener {
             auth.signOut()
+            ThemeUtils.setBiometricSessionPassed(false)
             val intent = Intent(this, LoginActivity::class.java)
             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             startActivity(intent)
@@ -129,19 +134,14 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.rlDeleteAccount.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Delete Account?")
-                .setMessage("This action is permanent and will delete all your data.")
-                .setPositiveButton("Delete Permanently") { _, _ ->
-                    val user = auth.currentUser
-                    if (user != null) {
-                        userRepository.deleteAccount { success ->
-                            auth.signOut()
-                            Toast.makeText(this, "Account deleted successfully", Toast.LENGTH_SHORT).show()
-                            val intent = Intent(this, LoginActivity::class.java)
-                            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                            startActivity(intent)
-                            finish()
-                        }
+                .setTitle("Request account deletion")
+                .setMessage("Account and associated-data deletion currently requires a verified support request. No data is deleted until the request is processed.")
+                .setPositiveButton("Request deletion") { _, _ ->
+                    val subject = android.net.Uri.encode("Account Deletion Request")
+                    val uri = android.net.Uri.parse("mailto:dtgtgm@gmail.com?subject=$subject")
+                    try { startActivity(Intent(Intent.ACTION_SENDTO, uri)) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(this, "Email support at dtgtgm@gmail.com to request deletion.", Toast.LENGTH_LONG).show()
                     }
                 }
                 .setNegativeButton("Cancel", null)
@@ -185,14 +185,13 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 override fun onAuthenticationFailed() {
                     super.onAuthenticationFailed()
-                    onResult(false)
                 }
             })
 
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Biometric Authentication")
-            .setSubtitle("Confirm your identity to enable App Lock")
-            .setNegativeButtonText("Cancel")
+            .setSubtitle("Confirm your identity to change App Lock")
+            .setAllowedAuthenticators(ThemeUtils.lockAuthenticators)
             .build()
 
         biometricPrompt.authenticate(promptInfo)

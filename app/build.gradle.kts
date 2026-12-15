@@ -5,6 +5,20 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// CI/production supplies these values through environment variables or local Gradle properties.
+fun releaseValue(name: String): String? =
+    providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull
+        ?.takeIf { it.isNotBlank() }
+
+val releaseStore = releaseValue("NL_RELEASE_STORE_FILE")
+val releaseStorePassword = releaseValue("NL_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseValue("NL_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseValue("NL_RELEASE_KEY_PASSWORD")
+val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { it != null }
+val configuredPushOrigin = releaseValue("NL_PUSH_BACKEND_ORIGIN")?.trim()?.trimEnd('/') ?: ""
+val validPushOrigin = configuredPushOrigin.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?"))
+require(configuredPushOrigin.isEmpty() || validPushOrigin) { "NL_PUSH_BACKEND_ORIGIN must be an HTTPS origin without a path." }
+
 android {
     namespace = "com.example.unilink"
     compileSdk = 35
@@ -13,12 +27,23 @@ android {
         applicationId = "com.Newtons_Lobby.myapp"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = releaseValue("NL_VERSION_CODE")?.toInt() ?: 2
+        versionName = releaseValue("NL_VERSION_NAME") ?: "1.1"
+        buildConfigField("String", "PUSH_BACKEND_ORIGIN", "\"$configuredPushOrigin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseSigningReady) {
+            create("production") {
+                storeFile = file(releaseStore!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         debug {
             isDebuggable = true
@@ -30,7 +55,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("production")
         }
     }
     packaging {
@@ -53,6 +78,24 @@ android {
         viewBinding = true
         buildConfig = true
         compose = true
+    }
+}
+
+// Prevent producing a release artifact with debug signing or an unset notification backend.
+val verifyProductionRelease = tasks.register("verifyProductionRelease") {
+    doLast {
+        check(releaseSigningReady && file(releaseStore ?: "").isFile) {
+            "Configure NL_RELEASE_STORE_FILE, NL_RELEASE_STORE_PASSWORD, NL_RELEASE_KEY_ALIAS and NL_RELEASE_KEY_PASSWORD."
+        }
+        check(validPushOrigin) { "Configure NL_PUSH_BACKEND_ORIGIN with the verified production HTTPS origin." }
+        check((releaseValue("NL_VERSION_CODE")?.toIntOrNull() ?: 0) > 2) {
+            "Set NL_VERSION_CODE above the checked-in version (and above your last published release)."
+        }
+    }
+}
+tasks.configureEach {
+    if (name in setOf("preReleaseBuild", "packageRelease", "bundleRelease", "assembleRelease", "signReleaseBundle")) {
+        dependsOn(verifyProductionRelease)
     }
 }
 

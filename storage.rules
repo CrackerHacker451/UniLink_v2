@@ -32,19 +32,51 @@ service firebase.storage {
     // User Profile Pictures & Banners (10MB Image Limit)
     match /profile_images/{userId}/{allPaths=**} {
       allow read: if isAuthenticated();
-      allow write: if isOwner(userId) && isImage() && isUnderSize(10);
+      allow create, update: if isOwner(userId) && isImage() && isUnderSize(10);
+      allow delete: if isOwner(userId);
     }
 
     // Feed Posts Media (15MB Image Limit)
-    match /post_images/{postId}/{allPaths=**} {
+    match /post_images/{ownerId}/{allPaths=**} {
       allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && isImage() && isUnderSize(15);
+      allow create, update: if isAuthenticated() && isOwner(ownerId) && isImage() && isUnderSize(15);
+      allow delete: if isOwner(ownerId);
+    }
+    // Legacy one-level objects stay readable; no new unowned writes.
+    match /post_images/{legacyFile} {
+      allow get: if isAuthenticated();
     }
 
     // Vault Resource Attachments (50MB PDF/Image Limit)
-    match /vault_files/{allPaths=**} {
+    match /vault_files/{ownerId}/{allPaths=**} {
       allow read: if isAuthenticated();
-      allow write: if isAuthenticated() && (isPdf() || isImage()) && isUnderSize(50);
+      allow create, update: if isAuthenticated() && isOwner(ownerId) && (isPdf() || isImage()) && isUnderSize(50);
+      allow delete: if isOwner(ownerId);
+    }
+    match /vault_files/{legacyFile} { allow get: if isAuthenticated(); }
+    function projectMember(teamId) {
+      return isAuthenticated() &&
+        firestore.exists(/databases/(default)/documents/projects/$(teamId)) &&
+        request.auth.uid in firestore.get(/databases/(default)/documents/projects/$(teamId)).data.members;
+    }
+    match /teams/{teamId}/attachments/{ownerId}/{fileId} {
+      allow get: if projectMember(teamId);
+      allow create: if projectMember(teamId) && isOwner(ownerId) && (isPdf() || isImage()) && isUnderSize(25);
+      allow delete: if isOwner(ownerId);
+    }
+    match /teams/{teamId}/banner/{ownerId}/{fileId} {
+      allow get: if projectMember(teamId);
+      allow create, update: if projectMember(teamId) && isOwner(ownerId) &&
+        firestore.get(/databases/(default)/documents/projects/$(teamId)).data.ownerId == ownerId &&
+        isImage() && isUnderSize(10);
+      allow delete: if isOwner(ownerId);
+    }
+    match /dare_media/{ownerId}/{fileId} {
+      allow get: if isAuthenticated();
+      allow create: if isAuthenticated() && isOwner(ownerId) &&
+        ((isImage() && isUnderSize(15)) ||
+        (request.resource.contentType in ['video/mp4','video/quicktime','video/webm'] && isUnderSize(100)));
+      allow delete: if isOwner(ownerId);
     }
     // Private web DareDrop entries. The Android community proof feed is separate.
     match /daredrop-entries/{uid}/{dareId}/{entryId} {
@@ -68,7 +100,7 @@ service firebase.storage {
     // Do not grant bucket listing or global signed-in access to private chat media.
     match /chat_media/{chatId}/{allPaths=**} {
       allow get: if isChatParticipant(chatId);
-      allow create: if isChatParticipant(chatId) && isUnderSize(25);
+      allow create: if isChatParticipant(chatId) && isImage() && isUnderSize(25);
     }
   }
 }

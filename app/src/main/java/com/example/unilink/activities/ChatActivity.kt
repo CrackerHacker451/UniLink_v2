@@ -80,21 +80,27 @@ class ChatActivity : AppCompatActivity() {
                 storageRepository.uploadTeamAttachment(cid, it, fileName) { url ->
                     if (url != null) {
                         chatRepository.sendMessage(cid, "📎 Attached File", currentUsername, isGroup, null, isProjectSync = true) {
-                            if (it) Toast.makeText(this, "File Shared!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, if (it) "File notification sent" else "File notification failed", Toast.LENGTH_SHORT).show()
                         }
+                    } else {
+                        Toast.makeText(this, "File upload failed or unsupported", Toast.LENGTH_SHORT).show()
                     }
                 }
                 return@let
             }
             
             Toast.makeText(this, "Uploading image...", Toast.LENGTH_SHORT).show()
-            storageRepository.uploadChatImage(cid, it) { url ->
-                if (url != null) {
-                    chatRepository.sendImageMessage(cid, url, currentUsername, isGroup, rid) { success ->
-                        if (success) Toast.makeText(this, "Image Sent!", Toast.LENGTH_SHORT).show()
+            chatRepository.ensureMediaRoom(cid, rid, isGroup) { ready ->
+                if (!ready) {
+                    Toast.makeText(this, "Could not open chat for upload", Toast.LENGTH_SHORT).show()
+                } else storageRepository.uploadChatImage(cid, it) { url ->
+                    if (url != null) {
+                        chatRepository.sendImageMessage(cid, url, currentUsername, isGroup, rid) { success ->
+                            Toast.makeText(this, if (success) "Image sent" else "Image message failed; try again", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(this, "Failed to upload image", Toast.LENGTH_SHORT).show()
                     }
-                } else {
-                    Toast.makeText(this, "Failed to upload image", Toast.LENGTH_SHORT).show()
                 }
             }
         }

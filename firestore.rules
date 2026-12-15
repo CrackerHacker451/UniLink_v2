@@ -231,7 +231,13 @@ service cloud.firestore {
 
     // Direct Chats & Group Chats
     match /chats/{chatId} {
-      allow read, update: if isAuthenticated() && (isParticipant(resource.data) || isAdmin());
+      allow read: if isAuthenticated() && (isParticipant(resource.data) || isAdmin());
+      // Preserve membership on ordinary message/typing/unread updates.
+      allow update: if isAuthenticated() && (isAdmin() ||
+        (isParticipant(resource.data) &&
+         request.resource.data.participants is list &&
+         request.resource.data.participants.toSet() == resource.data.participants.toSet() &&
+         request.resource.data.get('isGroup', false) == resource.data.get('isGroup', false)));
 
       allow create: if isAuthenticated() &&
                        ('participants' in request.resource.data) &&
@@ -242,10 +248,26 @@ service cloud.firestore {
         allow read: if isAuthenticated() && (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) || isAdmin());
 
         allow create: if isAuthenticated() &&
-                         (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) || isAdmin()) &&
+                         (isParticipant(getAfter(/databases/$(database)/documents/chats/$(chatId)).data) || isAdmin()) &&
                          isValidMessageData(request.resource.data);
 
-        allow update, delete: if isAuthenticated() && (resource.data.senderId == request.auth.uid || isAdmin());
+        allow update: if isAuthenticated() && (
+          isAdmin() ||
+          (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
+           resource.data.senderId == request.auth.uid &&
+           request.resource.data.senderId == resource.data.senderId &&
+           request.resource.data.get('receiverId', '') == resource.data.get('receiverId', '')) ||
+          (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
+           get(/databases/$(database)/documents/chats/$(chatId)).data.get('isGroup', false) == false &&
+           resource.data.get('receiverId', '') == request.auth.uid &&
+           resource.data.senderId != request.auth.uid &&
+           resource.data.get('status', '') == 'sent' &&
+           request.resource.data.status == 'seen' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+        );
+        allow delete: if isAuthenticated() && (isAdmin() ||
+          (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
+           resource.data.senderId == request.auth.uid));
       }
     }
 

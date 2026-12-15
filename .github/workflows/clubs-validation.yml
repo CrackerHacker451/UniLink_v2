@@ -1,8 +1,8 @@
-name: Campus Clubs validation
+name: Android and Firebase validation
 on:
   pull_request:
   push:
-    branches: [feature/campus-clubs]
+    branches: [main, feature/campus-clubs]
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,7 +23,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm --prefix tests/clubs install --no-audit --no-fund
-      - run: npx --yes --package firebase-tools@14 firebase emulators:exec --only firestore --project demo-unilink-clubs "npm --prefix tests/clubs test"
+      - run: npx --yes --package firebase-tools@14 firebase emulators:exec --only firestore,storage --project demo-unilink-clubs "npm --prefix tests/clubs test"
+      - run: npm --prefix server ci --no-audit --no-fund
+      - run: npm --prefix server test
   android-debug:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -35,7 +37,7 @@ jobs:
           java-version: '21'
       - run: chmod +x gradlew
       - run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-      - run: ./gradlew :app:testDebugUnitTest --tests 'com.example.unilink.utils.WallpaperChoiceTest' --no-daemon --stacktrace
+      - run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
         with:

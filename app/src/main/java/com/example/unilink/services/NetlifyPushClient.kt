@@ -18,8 +18,10 @@ object NetlifyPushClient {
         ArrayBlockingQueue<Runnable>(128), ThreadPoolExecutor.AbortPolicy())
 
     fun request(receiverUid: String, notificationId: String, senderUid: String) {
-        val base = UniLinkApp.instance.getString(R.string.push_backend_base_url).trim().trimEnd('/')
-        if (!base.startsWith("https://")) {
+        val base = com.example.unilink.BuildConfig.PUSH_BACKEND_ORIGIN.ifBlank {
+            UniLinkApp.instance.getString(R.string.push_backend_base_url)
+        }.trim().trimEnd('/')
+        if (!base.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?"))) {
             Log.w("NetlifyPush", "Configure push_backend_base_url before release")
             return
         }
