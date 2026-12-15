@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="clubs_home_entry">Campus Clubs · Discover and manage</string>
+    <string name="clubs_home_entry">Campus Clubs. Discover and manage clubs.</string>
+    <string name="clubs_home_title">Campus Clubs</string>
+    <string name="clubs_home_subtitle">Discover clubs, events and communities</string>
 </resources>

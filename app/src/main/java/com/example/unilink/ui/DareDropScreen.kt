@@ -565,6 +565,10 @@ fun DareDropScreen(
                         } else if (attachedImageUri != null) {
                             Toast.makeText(context, "Analyzing proof with UniAI 0G Computer... 🤖📸", Toast.LENGTH_SHORT).show()
                             com.example.unilink.repository.StorageRepository().uploadDarePhoto(attachedImageUri!!) { cloudPhotoUrl ->
+                                if (cloudPhotoUrl.isBlank()) {
+                                    Toast.makeText(context, "Photo upload failed. Try again.", Toast.LENGTH_LONG).show()
+                                    return@uploadDarePhoto
+                                }
                                 com.example.unilink.repository.DareDropRepository().publishProof(
                                     caption = finalCaption,
                                     imageUrl = cloudPhotoUrl,
@@ -578,7 +582,7 @@ fun DareDropScreen(
                             }
                         }
 
-                        Toast.makeText(context, "Dare Submitted! UniCoins & XP Updated 🏆", Toast.LENGTH_SHORT).show()
+
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AuraPinkNeon)
                 ) {

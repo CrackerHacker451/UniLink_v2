@@ -13,8 +13,8 @@
         android:id="@+id/auraParticles"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0.08"
-        android:visibility="visible" />
+        android:alpha="0.04"
+        android:visibility="gone" />
 
     <FrameLayout
         android:id="@+id/fragmentContainer"
@@ -23,20 +23,19 @@
         app:layout_constraintBottom_toTopOf="@id/navCard"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Enhanced Floating Navigation Dock -->
+    <!-- Stable navigation dock; no seasonal foreground decoration. -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navCard"
         android:layout_width="match_parent"
         android:layout_height="64dp"
-        android:layout_marginHorizontal="12dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginHorizontal="0dp"
+        android:layout_marginBottom="0dp"
         app:cardBackgroundColor="?attr/cardBackgroundColor"
-        app:cardCornerRadius="24dp"
-        app:cardElevation="3dp"
+        app:cardCornerRadius="0dp"
+        app:cardElevation="0dp"
         app:strokeColor="?attr/borderStrokeColor"
         app:strokeWidth="1dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        android:stateListAnimator="@animator/btn_press_scale">
+        app:layout_constraintBottom_toBottomOf="parent">
 
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNavigation"
@@ -79,7 +78,7 @@
             android:foreground="?attr/selectableItemBackground"
             app:cardBackgroundColor="?attr/cardBackgroundColor"
             app:cardCornerRadius="22dp"
-            app:cardElevation="6dp"
+            app:cardElevation="2dp"
             app:strokeColor="?attr/accentColor"
             app:strokeWidth="1.5dp"
             android:stateListAnimator="@animator/btn_press_scale">
@@ -88,7 +87,7 @@
                 android:layout_width="20dp"
                 android:layout_height="20dp"
                 android:layout_gravity="center"
-                android:src="@android:drawable/ic_menu_help"
+                android:src="@drawable/ic_campus_ai"
                 app:tint="?attr/accentColor"
                 android:contentDescription="Ask UniAI" />
         </com.google.android.material.card.MaterialCardView>
@@ -101,10 +100,10 @@
             android:src="@android:drawable/ic_input_add"
             app:backgroundTint="?attr/accentColor"
             app:borderWidth="0dp"
-            app:elevation="6dp"
+            app:elevation="2dp"
             app:fabCustomSize="48dp"
             app:maxImageSize="24dp"
-            app:tint="@color/white" />
+            app:tint="?attr/colorOnPrimary" />
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

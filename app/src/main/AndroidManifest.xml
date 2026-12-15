@@ -48,7 +48,7 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".activities.LoginActivity" android:exported="true" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".activities.LoginActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.SignupActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.ProfileSetupActivity" android:windowSoftInputMode="adjustResize" />
         <activity
@@ -65,27 +65,27 @@
                     android:host="verify-done" />
             </intent-filter>
         </activity>
-        <activity android:name=".activities.ChatActivity" android:exported="true" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".activities.ProfileActivity" android:exported="true" />
+        <activity android:name=".activities.ChatActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".activities.ProfileActivity" android:exported="false" />
         <activity android:name=".activities.CreateGroupActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.CreatePostActivity" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".activities.SettingsActivity" android:exported="true" />
-        <activity android:name=".activities.AdminDashboardActivity" android:exported="true" />
+        <activity android:name=".activities.SettingsActivity" android:exported="false" />
+        <activity android:name=".activities.AdminDashboardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.ClubsActivity" android:exported="true" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.BlockedUsersActivity" />
         <activity android:name=".activities.ChatInfoActivity" />
-        <activity android:name=".activities.FindTeamActivity" android:exported="true" />
-        <activity android:name=".activities.CreateTeamActivity" android:exported="true" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".activities.RandomMatchActivity" android:exported="true" />
+        <activity android:name=".activities.FindTeamActivity" android:exported="false" />
+        <activity android:name=".activities.CreateTeamActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".activities.RandomMatchActivity" android:exported="false" />
         <activity
             android:name=".activities.VideoCallActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
-        <activity android:name=".activities.VaultActivity" android:exported="true" />
-        <activity android:name=".activities.CampusArenaActivity" android:exported="true" />
-        <activity android:name=".activities.DareDropActivity" android:exported="true" />
-        <activity android:name=".activities.BarterBlockActivity" android:exported="true" />
-        <activity android:name=".activities.LiveStreamActivity" android:exported="true" />
+        <activity android:name=".activities.VaultActivity" android:exported="false" />
+        <activity android:name=".activities.CampusArenaActivity" android:exported="false" />
+        <activity android:name=".activities.DareDropActivity" android:exported="false" />
+        <activity android:name=".activities.BarterBlockActivity" android:exported="false" />
+        <activity android:name=".activities.LiveStreamActivity" android:exported="false" />
         <activity android:name=".activities.FocusRoomActivity" />
         <activity android:name=".activities.DoubtBoardActivity" />
         <activity android:name=".activities.LeaderboardActivity" />
@@ -95,8 +95,8 @@
         <activity android:name=".activities.MediaViewerActivity" />
         <activity android:name=".activities.ImageEditorActivity" />
         <activity android:name=".activities.DuelQuizActivity" />
-        <activity android:name=".activities.NearbyStudentsActivity" android:exported="true" />
-        <activity android:name=".activities.RewardWheelActivity" android:exported="true" />
+        <activity android:name=".activities.NearbyStudentsActivity" android:exported="false" />
+        <activity android:name=".activities.RewardWheelActivity" android:exported="false" />
 
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"

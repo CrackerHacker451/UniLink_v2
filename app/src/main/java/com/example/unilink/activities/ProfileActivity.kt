@@ -40,6 +40,14 @@ class ProfileActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         _binding = ActivityProfileBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.example.unilink.utils.GlacierDecoration.apply(binding.cardUniversityDetails, 16f)
+        com.example.unilink.utils.GlacierDecoration.apply(binding.cardFeaturesHub, 16f)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(binding.root)
 
         currentUid = intent.getStringExtra("userId") ?: auth.currentUser?.uid
 

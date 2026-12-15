@@ -8,10 +8,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class GeminiRepository {
-    private val model = GenerativeModel(
-        modelName = "gemini-1.5-flash",
-        apiKey = System.getenv("GEMINI_API_KEY") ?: "DEMO_GEMINI_API_KEY_NEWTONS_LOBBY"
-    )
+    // Development-only legacy client. Never substitute a fake credential or bundle a production API key.
+    private val model by lazy {
+        System.getenv("GEMINI_API_KEY")?.takeIf { it.isNotBlank() }?.let {
+            GenerativeModel(modelName = "gemini-1.5-flash", apiKey = it)
+        }
+    }
 
     suspend fun getAiHint(query: String, isPremium: Boolean = true, userContext: String? = null): String = withContext(Dispatchers.IO) {
         try {
@@ -21,7 +23,7 @@ class GeminiRepository {
                     "thoroughly, clearly, and comprehensively with step-by-step explanations or code examples. " +
                     "$contextPrompt Question: $query"
 
-            val response = model.generateContent(content {
+            val response = (model ?: error("AI service not configured")).generateContent(content {
                 text(systemPrompt)
             })
 
@@ -33,7 +35,7 @@ class GeminiRepository {
             Log.e("GeminiRepository", "Gemini API error: ${e.message}", e)
         }
 
-        return@withContext generateSmartAiAnswer(query)
+        return@withContext "Offline study aid — AI service unavailable. This is a local template, not a live AI answer.\n\n" + generateSmartAiAnswer(query)
     }
 
     private fun generateSmartAiAnswer(prompt: String): String {
@@ -105,7 +107,7 @@ class GeminiRepository {
     suspend fun analyzeImage(bitmap: Bitmap, prompt: String = "Analyze and explain everything in this image in detail for a student"): String = withContext(Dispatchers.IO) {
         try {
             val systemPrompt = "You are UniAI Vision, an expert multimodal AI assistant. Analyze this image thoroughly and provide a detailed explanation of all text, diagrams, equations, or code snippets shown."
-            val response = model.generateContent(content {
+            val response = (model ?: error("AI service not configured")).generateContent(content {
                 image(bitmap)
                 text("$systemPrompt $prompt")
             })
@@ -160,7 +162,7 @@ class GeminiRepository {
             else -> "Portrait Photo / Campus Capture"
         }
 
-        return@withContext "✨ UniAI Vision Analysis:\n\n" +
+        return@withContext "Offline image statistics — live AI analysis unavailable.\n\n" + "✨ UniAI Vision Analysis:\n\n" +
                 "1. Media Type: $imageType\n" +
                 "2. Resolution & Aspect: ${width}x${height} px (${if (isLandscape) "Landscape" else "Portrait"})\n" +
                 "3. Color Palette: Average RGB($avgR, $avgG, $avgB) • Dark Ratio ${(darkRatio * 100).toInt()}%\n" +

@@ -62,7 +62,7 @@ class SplashActivity : AppCompatActivity() {
 
             val currentUser = auth.currentUser
             if (currentUser != null) {
-                if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed() && ThemeUtils.canAuthenticateBiometrics(this)) {
+                if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
                     showBiometricPromptForLock()
                 } else {
                     navigateToMain()
@@ -80,7 +80,8 @@ class SplashActivity : AppCompatActivity() {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
-                    navigateToMain()
+                    ThemeUtils.setBiometricSessionPassed(false)
+                    showLockedRecovery()
                 }
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
@@ -95,10 +96,28 @@ class SplashActivity : AppCompatActivity() {
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle("UniLink Lock")
             .setSubtitle("Authenticate to access your workspace")
-            .setNegativeButtonText("Cancel")
+            .setAllowedAuthenticators(ThemeUtils.lockAuthenticators)
             .build()
 
-        biometricPrompt.authenticate(promptInfo)
+        if (ThemeUtils.canAuthenticateBiometrics(this)) biometricPrompt.authenticate(promptInfo)
+        else showLockedRecovery()
+    }
+
+    private fun showLockedRecovery() {
+        if (isFinishing || isDestroyed) return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("App locked")
+            .setMessage("Unlock with your device screen lock or biometrics. If unavailable, sign out and authenticate again.")
+            .setCancelable(false)
+            .setPositiveButton("Try again") { _, _ -> showBiometricPromptForLock() }
+            .setNeutralButton("Sign out") { _, _ ->
+                auth.signOut()
+                ThemeUtils.setBiometricSessionPassed(false)
+                startActivity(Intent(this, LoginActivity::class.java))
+                finish()
+            }
+            .setNegativeButton("Close") { _, _ -> finishAffinity() }
+            .show()
     }
 
     private fun navigateToMain() {

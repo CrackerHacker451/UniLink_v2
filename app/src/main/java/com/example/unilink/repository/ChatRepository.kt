@@ -75,9 +75,7 @@ class ChatRepository {
                         proceedWithSendMessage(chatId, text, senderUsername, isGroup, finalReceiverId, replyToId, replyToText, onComplete)
                     }
                 }
-                .addOnFailureListener {
-                    proceedWithSendMessage(chatId, text, senderUsername, isGroup, finalReceiverId, replyToId, replyToText, onComplete)
-                }
+                .addOnFailureListener { onComplete(false) }
         } else {
             proceedWithSendMessage(chatId, text, senderUsername, isGroup, "", replyToId, replyToText, onComplete)
         }
@@ -263,9 +261,11 @@ class ChatRepository {
     }
 
     fun sendTokenTransfer(chatId: String, receiverId: String, amount: Int, note: String, onComplete: (Boolean) -> Unit) {
-        val currentUserId = auth.currentUser?.uid ?: return
+        val currentUserId = auth.currentUser?.uid ?: return onComplete(false)
+        if (amount <= 0 || amount > 5000) return onComplete(false)
         val receiverUid = if (receiverId.isNotEmpty()) receiverId
                           else chatId.split("_").firstOrNull { it != currentUserId && it.isNotEmpty() } ?: ""
+        if (receiverUid.isBlank() || receiverUid == currentUserId) return onComplete(false)
 
         val senderRef = db.collection("users").document(currentUserId)
         val receiverRef = db.collection("users").document(receiverUid)
@@ -572,23 +572,39 @@ class ChatRepository {
             }
     }
 
+    fun ensureMediaRoom(chatId: String, receiverId: String, isGroup: Boolean, onComplete: (Boolean) -> Unit) {
+        val me = auth.currentUser?.uid ?: return onComplete(false)
+        val room = db.collection("chats").document(chatId)
+        if (isGroup) {
+            room.get().addOnCompleteListener { onComplete(it.isSuccessful && it.result?.exists() == true) }
+            return
+        }
+        if (receiverId.isBlank() || receiverId == me || chatId != getChatId(me, receiverId)) return onComplete(false)
+        room.set(mapOf("chatId" to chatId, "isGroup" to false,
+            "participants" to listOf(me, receiverId).sorted()), SetOptions.merge())
+            .addOnCompleteListener { onComplete(it.isSuccessful) }
+    }
+
     fun markChatAsRead(chatId: String) {
         val currentUserId = auth.currentUser?.uid ?: return
-        db.collection("chats").document(chatId).set(mapOf("unreadCounts" to mapOf(currentUserId to 0)), SetOptions.merge())
-
-        db.collection("chats").document(chatId).collection("messages")
-            .whereEqualTo("status", "sent")
-            .get()
-            .addOnSuccessListener { snapshots ->
-                if (snapshots == null || snapshots.isEmpty) return@addOnSuccessListener
-                val batch = db.batch()
-                snapshots.documents.forEach { doc ->
-                    if (doc.getString("senderId") != currentUserId) {
-                        batch.update(doc.reference, "status", "seen")
-                    }
-                }
-                batch.commit()
-            }
+        val room = db.collection("chats").document(chatId)
+        room.get().addOnSuccessListener { snapshot ->
+            if (!snapshot.exists()) return@addOnSuccessListener
+            // Group-wide "seen" is misleading: only reset this member's unread count.
+            room.update("unreadCounts.$currentUserId", 0L)
+                .addOnFailureListener { Log.w("ChatRepo", "Unread reset failed", it) }
+            if (snapshot.getBoolean("isGroup") == true) return@addOnSuccessListener
+            room.collection("messages").whereEqualTo("status", "sent")
+                .whereEqualTo("receiverId", currentUserId).limit(200).get()
+                .addOnSuccessListener { page ->
+                    if (page.isEmpty) return@addOnSuccessListener
+                    val batch = db.batch()
+                    page.documents.forEach { batch.update(it.reference, "status", "seen") }
+                    batch.commit().addOnSuccessListener {
+                        if (page.size() == 200 && auth.currentUser?.uid == currentUserId) markChatAsRead(chatId)
+                    }.addOnFailureListener { Log.w("ChatRepo", "Read receipt write failed", it) }
+                }.addOnFailureListener { Log.w("ChatRepo", "Read receipt query failed", it) }
+        }.addOnFailureListener { Log.w("ChatRepo", "Chat read state unavailable", it) }
     }
 
     fun createGroup(groupName: String, memberIds: List<String>, onComplete: (String?) -> Unit) {

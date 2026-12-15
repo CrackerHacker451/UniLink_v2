@@ -17,6 +17,12 @@ class WebRtcClient(
     private var localAudioTrack: AudioTrack? = null
     private var videoCapturer: VideoCapturer? = null
     private var isMuted = false
+    private var textureHelper: SurfaceTextureHelper? = null
+    private var captureRunning = false
+    private var cameraEnabled = true
+    private var closed = false
+    private var captureWidth = 1280
+    private var captureHeight = 720
 
     init {
         try {
@@ -29,7 +35,7 @@ class WebRtcClient(
 
     private fun initPeerConnectionFactory(context: Context) {
         val options = PeerConnectionFactory.InitializationOptions.builder(context)
-            .setEnableInternalTracer(true)
+            .setEnableInternalTracer(false)
             .createInitializationOptions()
         PeerConnectionFactory.initialize(options)
     }
@@ -74,31 +80,23 @@ class WebRtcClient(
                 return
             }
 
-            val capturer = createVideoCapturer()
+            val capturer = createVideoCapturer() ?: error("No camera available")
             this.videoCapturer = capturer
-            localVideoSource = peerConnectionFactory?.createVideoSource(false)
-
-            capturer?.initialize(
-                SurfaceTextureHelper.create("CaptureThread", rootEglBase.eglBaseContext),
-                context,
-                localVideoSource?.capturerObserver
-            )
-
-            // Full High Definition 1080p @ 30 FPS Capture
+            val factory = peerConnectionFactory ?: error("Media factory unavailable")
+            val videoSource = factory.createVideoSource(false)
+            localVideoSource = videoSource
+            val helper = SurfaceTextureHelper.create("CallCapture", rootEglBase.eglBaseContext)
+            textureHelper = helper
+            capturer.initialize(helper, context, videoSource.capturerObserver)
+            // Start at 720p; let WebRTC adapt bandwidth instead of enforcing a high minimum.
             try {
-                capturer?.startCapture(1920, 1080, 30)
-            } catch (e1: Exception) {
-                try {
-                    capturer?.startCapture(1280, 720, 30)
-                } catch (e2: Exception) {
-                    try {
-                        capturer?.startCapture(640, 480, 30)
-                    } catch (e3: Exception) {
-                        Log.e("WebRtcClient", "Failed to start camera capture", e3)
-                    }
-                }
+                capturer.startCapture(captureWidth, captureHeight, 30)
+            } catch (_: Exception) {
+                captureWidth = 640
+                captureHeight = 480
+                capturer.startCapture(captureWidth, captureHeight, 24)
             }
-
+            captureRunning = true
             localVideoTrack = peerConnectionFactory?.createVideoTrack("100", localVideoSource)
             localVideoTrack?.setEnabled(true)
             localVideoTrack?.addSink(surfaceView)
@@ -115,8 +113,8 @@ class WebRtcClient(
                 try {
                     val params = rtpSender?.parameters
                     if (params != null && params.encodings.isNotEmpty()) {
-                        params.encodings[0].maxBitrateBps = 4500 * 1000
-                        params.encodings[0].minBitrateBps = 1500 * 1000
+                        params.encodings[0].maxBitrateBps = 2500 * 1000
+                        params.encodings[0].minBitrateBps = null
                         rtpSender.parameters = params
                     }
                 } catch (_: Exception) {}
@@ -134,7 +132,7 @@ class WebRtcClient(
 
     private fun createVideoCapturer(): VideoCapturer? {
         return try {
-            val enumerator = Camera2Enumerator(context)
+            val enumerator: CameraEnumerator = if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context) else Camera1Enumerator(false)
             val deviceNames = enumerator.deviceNames
             for (deviceName in deviceNames) {
                 if (enumerator.isFrontFacing(deviceName)) {
@@ -206,27 +204,58 @@ class WebRtcClient(
 
     fun isAudioMuted(): Boolean = isMuted
 
-    fun switchCamera() {
-        if (videoCapturer is CameraVideoCapturer) {
-            (videoCapturer as CameraVideoCapturer).switchCamera(null)
+    fun hasLocalMedia(): Boolean = captureRunning && localVideoTrack != null && localAudioTrack != null && peerConnection != null
+    fun detachLocalSink(surface: SurfaceViewRenderer) { localVideoTrack?.removeSink(surface) }
+
+    fun setCameraEnabled(enabled: Boolean): Boolean {
+        val capturer = videoCapturer ?: return false
+        val track = localVideoTrack ?: return false
+        if (closed) return false
+        if (enabled == cameraEnabled) return true
+        return try {
+            if (enabled) {
+                capturer.startCapture(captureWidth, captureHeight, 30)
+                captureRunning = true
+                track.setEnabled(true)
+            } else {
+                track.setEnabled(false)
+                capturer.stopCapture()
+                captureRunning = false
+            }
+            cameraEnabled = enabled
+            true
+        } catch (e: Exception) {
+            Log.w("WebRtcClient", "Camera toggle failed", e)
+            track.setEnabled(cameraEnabled)
+            false
         }
+    }
+
+    fun switchCamera(onSwitched: ((Boolean) -> Unit)? = null) {
+        val capturer = videoCapturer as? CameraVideoCapturer ?: return
+        if (!captureRunning || closed) return
+        capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFrontCamera: Boolean) { onSwitched?.invoke(isFrontCamera) }
+            override fun onCameraSwitchError(errorDescription: String?) { Log.w("WebRtcClient", "Camera switch failed") }
+        })
     }
 
     fun getEglContext(): EglBase.Context = rootEglBase.eglBaseContext
 
     fun close() {
-        try {
-            videoCapturer?.stopCapture()
-            videoCapturer?.dispose()
-            localVideoTrack?.dispose()
-            localAudioTrack?.dispose()
-            localVideoSource?.dispose()
-            localAudioSource?.dispose()
-            peerConnection?.close()
-            peerConnectionFactory?.dispose()
-            rootEglBase.release()
-        } catch (e: Exception) {
-            Log.e("WebRtcClient", "Error during close", e)
-        }
+        if (closed) return
+        closed = true
+        // Each cleanup runs even if an earlier native call fails.
+        runCatching { if (captureRunning) videoCapturer?.stopCapture() }
+        runCatching { videoCapturer?.dispose() }
+        runCatching { peerConnection?.close() }
+        runCatching { peerConnection?.dispose() }
+        runCatching { localVideoTrack?.dispose() }
+        runCatching { localAudioTrack?.dispose() }
+        runCatching { localVideoSource?.dispose() }
+        runCatching { localAudioSource?.dispose() }
+        runCatching { textureHelper?.dispose() }
+        runCatching { peerConnectionFactory?.dispose() }
+        runCatching { rootEglBase.release() }
     }
 }

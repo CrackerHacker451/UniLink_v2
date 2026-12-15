@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="glacier_bg">#0A1420</color>
+    <color name="glacier_card">#182939</color>
+    <color name="glacier_input">#203747</color>
+    <color name="glacier_text_primary">#F2F8FC</color>
+    <color name="glacier_text_secondary">#AFC5D3</color>
+    <color name="glacier_accent">#75E0CB</color>
+    <color name="glacier_accent_variant">#328C94</color>
+    <color name="glacier_border">#658EAA</color>
+    <color name="glacier_ice">#D5F4FF</color>
+    <color name="glacier_gold">#F4C96B</color>
+    <color name="glacier_coral">#FF988B</color>
+</resources>

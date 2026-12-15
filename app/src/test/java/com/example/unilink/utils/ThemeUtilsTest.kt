@@ -10,6 +10,16 @@ import org.junit.Test
 
 class ThemeUtilsTest {
     @Test
+    fun glacierIsSeparateAndUsesMatchingPalette() {
+        assertEquals(R.style.Theme_UniLink_GlacierFrost, ThemeUtils.resolveThemeStyleRes(ThemeUtils.THEME_GLACIER))
+        assertTrue(ThemeUtils.isDarkThemeName(ThemeUtils.THEME_GLACIER))
+        val scheme = unilinkComposeColorScheme(ThemeUtils.THEME_GLACIER)
+        assertEquals(Color(0xFF0A1420), scheme.background)
+        assertEquals(Color(0xFF182939), scheme.surface)
+        assertEquals(Color(0xFF75E0CB), scheme.primary)
+    }
+
+    @Test
     fun winterThemeResolvesWinterStyle() {
         assertEquals("Winter", ThemeUtils.THEME_WINTER)
         assertEquals(R.style.Theme_UniLink_Winter, ThemeUtils.resolveThemeStyleRes(ThemeUtils.THEME_WINTER))

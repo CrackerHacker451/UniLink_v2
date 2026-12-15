@@ -384,7 +384,7 @@
     <style name="Theme.UniLink.Winter" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/theme_winter_accent</item>
         <item name="colorPrimaryVariant">@color/theme_winter_accent_variant</item>
-        <item name="colorOnPrimary">@color/theme_winter_text_primary</item>
+        <item name="colorOnPrimary">@color/theme_winter_bg</item>
         <item name="colorSecondary">@color/theme_winter_green</item>
         <item name="colorSecondaryVariant">@color/theme_winter_frost</item>
         <item name="colorOnSecondary">@color/theme_winter_bg</item>
@@ -413,6 +413,43 @@
         <item name="android:textColorPrimary">@color/theme_winter_text_primary</item>
         <item name="android:textColorSecondary">@color/theme_winter_text_secondary</item>
         <item name="android:textColorAlertDialogListItem">@color/theme_winter_text_primary</item>
+
+        <item name="alertDialogTheme">@style/Theme.UniLink.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/Theme.UniLink.Dialog</item>
+    </style>
+
+    <style name="Theme.UniLink.GlacierFrost" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/glacier_accent</item>
+        <item name="colorPrimaryVariant">@color/glacier_accent_variant</item>
+        <item name="colorOnPrimary">@color/glacier_bg</item>
+        <item name="colorSecondary">@color/glacier_accent</item>
+        <item name="colorSecondaryVariant">@color/glacier_ice</item>
+        <item name="colorOnSecondary">@color/glacier_bg</item>
+        <item name="colorSurface">@color/glacier_card</item>
+        <item name="colorOnSurface">@color/glacier_text_primary</item>
+        <item name="colorSurfaceVariant">@color/glacier_input</item>
+        <item name="colorOnSurfaceVariant">@color/glacier_text_secondary</item>
+        <item name="colorError">@color/error</item>
+        <item name="colorOnError">@color/white</item>
+
+        <item name="appBackgroundColor">@color/glacier_bg</item>
+        <item name="cardBackgroundColor">@color/glacier_card</item>
+        <item name="textPrimaryColor">@color/glacier_text_primary</item>
+        <item name="textSecondaryColor">@color/glacier_text_secondary</item>
+        <item name="accentColor">@color/glacier_accent</item>
+        <item name="borderStrokeColor">@color/glacier_border</item>
+        <item name="inputBackgroundColor">@color/glacier_input</item>
+        <item name="bottomNavBackground">@color/glacier_card</item>
+        <item name="navItemSelectedColor">@color/glacier_ice</item>
+        <item name="navItemUnselectedColor">@color/glacier_text_secondary</item>
+        <item name="tagBackgroundColor">@color/glacier_input</item>
+        <item name="tagTextColor">@color/glacier_ice</item>
+
+        <item name="android:statusBarColor">@color/glacier_bg</item>
+        <item name="android:windowBackground">@color/glacier_bg</item>
+        <item name="android:textColorPrimary">@color/glacier_text_primary</item>
+        <item name="android:textColorSecondary">@color/glacier_text_secondary</item>
+        <item name="android:textColorAlertDialogListItem">@color/glacier_text_primary</item>
 
         <item name="alertDialogTheme">@style/Theme.UniLink.Dialog</item>
         <item name="materialAlertDialogTheme">@style/Theme.UniLink.Dialog</item>
