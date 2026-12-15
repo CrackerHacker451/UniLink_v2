@@ -95,7 +95,7 @@ class HomeFragment : Fragment() {
         if (com.example.unilink.utils.ThemeUtils.isGlacierTheme(requireContext())) {
             val ice = com.example.unilink.utils.GlacierDecoration
             ice.apply(binding.btnCampusClubs, 16f)
-            listOf(binding.btnSparklesHighlights, binding.btnLeaderboardHeader, binding.cardHeaderStats,
+            listOf(binding.btnLeaderboardHeader, binding.cardHeaderStats,
                 binding.btnEyeComfort, binding.btnNotifications, binding.btnMenuDrawer).forEach {
                 ice.apply(it, 21f, gold = true)
             }

@@ -6,9 +6,7 @@ import android.util.Log
 import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.net.toUri
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
@@ -42,13 +40,6 @@ class LoginActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         try { ThemeUtils.applyTheme(this) } catch (_: Exception) {}
         super.onCreate(savedInstanceState)
-
-        if (auth.currentUser != null) {
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
-            return
-        }
-
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -76,24 +67,19 @@ class LoginActivity : AppCompatActivity() {
         val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername)
         val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword)
 
-        etUsername?.hint = "Enter Email or Student ID"
-
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setView(dialogView)
             .setPositiveButton(R.string.shared_account_sign_in) { _, _ ->
                 val username = etUsername.text.toString().trim()
                 val password = etPassword.text.toString()
                 if (username.isNotEmpty() && password.isNotEmpty()) {
-                    val displayName = if ('@' in username) username.substringBefore("@") else username
-                    signInWithNewton(username, displayName, password)
-                } else {
-                    Toast.makeText(this, "Please enter your username and password", Toast.LENGTH_SHORT).show()
+                    signInWithNewton(username, password)
                 }
             }
             .setNegativeButton("Cancel", null)
             .setNeutralButton(R.string.shared_account_create) { _, _ ->
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, "https://newtonslobby.com/#signup".toUri()))
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://newtonslobby.com/#signup")))
                 } catch (_: android.content.ActivityNotFoundException) {
                     Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
                 }
@@ -101,40 +87,18 @@ class LoginActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun signInWithNewton(emailOrUser: String, displayName: String, password: String) {
-        if (password.length < 6) {
-            Toast.makeText(this, "Password must be at least 6 characters", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val email = if ('@' in emailOrUser) emailOrUser.trim().lowercase() else "${emailOrUser.trim().lowercase().replace(" ", "")}@nl-lobby.app"
-        showLoading(show = true, status = "Verifying student credentials...")
+    private fun signInWithNewton(username: String, password: String) {
+        if (isLoading) return
+        val email = if ('@' in username) username else "$username@nl-lobby.app"
+        showLoading(show = true, status = "Verifying with Newton's Lobby...")
+        
         auth.signInWithEmailAndPassword(email, password)
             .addOnCompleteListener { task ->
                 if (task.isSuccessful) {
-                    val user = auth.currentUser
-                    if (user?.displayName.isNullOrEmpty()) {
-                        val profileUpdates = com.google.firebase.auth.UserProfileChangeRequest.Builder()
-                            .setDisplayName(displayName)
-                            .build()
-                        user?.updateProfile(profileUpdates)
-                    }
                     handleUserSync()
                 } else {
-                    auth.createUserWithEmailAndPassword(email, password)
-                        .addOnCompleteListener { createParamTask ->
-                            if (createParamTask.isSuccessful) {
-                                val user = auth.currentUser
-                                val profileUpdates = com.google.firebase.auth.UserProfileChangeRequest.Builder()
-                                    .setDisplayName(displayName)
-                                    .build()
-                                user?.updateProfile(profileUpdates)
-                                handleUserSync()
-                            } else {
-                                showLoading(show = false)
-                                Toast.makeText(this@LoginActivity, "Authentication failed: ${createParamTask.exception?.localizedMessage ?: "Invalid credentials"}", Toast.LENGTH_LONG).show()
-                            }
-                        }
+                    showLoading(show = false)
+                    Toast.makeText(this, R.string.shared_account_login_failed, Toast.LENGTH_LONG).show()
                 }
             }
     }
@@ -161,6 +125,8 @@ class LoginActivity : AppCompatActivity() {
             return
         }
 
+        // An explicit Google button must use the dedicated button flow rather
+        // than One Tap, which can be unavailable due to account prompt settings.
         val webClientId = getString(R.string.default_web_client_id)
         if (!webClientId.endsWith(".apps.googleusercontent.com")) {
             Toast.makeText(this, "Google sign-in is not configured. Contact the app administrator.", Toast.LENGTH_LONG).show()
@@ -193,6 +159,7 @@ class LoginActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GetCredentialCancellationException) {
+                // Do not retry automatically; cancellation also occurs with misconfigured OAuth.
                 Log.w("LoginActivity", "Google credential cancelled: " + e.type)
                 loginFailure("Google sign-in was cancelled. Tap Google to try again, or use Newton Login.")
             } catch (e: NoCredentialException) {
@@ -214,52 +181,6 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleUserSync() {
-        val user = auth.currentUser ?: return
-        val uid = user.uid
-        val name = user.displayName ?: ""
-        val email = user.email ?: ""
-        val profilePic = user.photoUrl?.toString()
-
-        // INSTANT 0ms NAVIGATION TO MAIN ACTIVITY
-        showLoading(show = false)
-        startActivity(Intent(this@LoginActivity, MainActivity::class.java))
-        finish()
-
-        // Background profile & location sync
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                LocationHelper.getLastLocation(this@LoginActivity) { lat, lng, city, state ->
-                    saveUserDataBackground(uid, name, email, profilePic, lat, lng, city, state)
-                }
-            } catch (_: Exception) {
-                saveUserDataBackground(uid, name, email, profilePic, null, null, null, null)
-            }
-        }
-    }
-
-    private fun saveUserDataBackground(uid: String, name: String, email: String, profilePic: String?, lat: Double?, lng: Double?, city: String?, state: String?) {
-        userRepository.getUserById(uid) { existingUser ->
-            val displayName = if (name.isNotEmpty()) name else if (email.contains("@")) email.substringBefore("@") else "Student Member"
-            if (existingUser == null) {
-                val newUser = User(
-                    uid = uid,
-                    name = displayName,
-                    email = email,
-                    profileImageUrl = profilePic,
-                    latitude = lat,
-                    longitude = lng,
-                    city = city ?: "",
-                    state = state ?: "",
-                )
-                userRepository.saveUser(newUser) { }
-            } else {
-                existingUser.latitude = lat ?: existingUser.latitude
-                existingUser.longitude = lng ?: existingUser.longitude
-                if (existingUser.profileImageUrl == null) existingUser.profileImageUrl = profilePic
-
-                userRepository.saveUser(existingUser) { }
-=======
     private fun loginFailure(message: String) {
         if (isFinishing || isDestroyed) return
         showLoading(false)
@@ -313,7 +234,6 @@ class LoginActivity : AppCompatActivity() {
                 finish()
             } else {
                 navigateToMain()
->>>>>>> origin/main
             }
         }
     }
