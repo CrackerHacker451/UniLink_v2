@@ -1,33 +1,35 @@
 package com.example.unilink.activities
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.lifecycleScope
 import com.example.unilink.R
 import com.example.unilink.databinding.ActivityLoginBinding
 import com.example.unilink.utils.HapticUtils
 import com.example.unilink.utils.ThemeUtils
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.NoCredentialException
-import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
-import androidx.credentials.exceptions.GetCredentialUnsupportedException
-import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.ConnectionResult
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FieldValue
-import kotlinx.coroutines.CancellationException
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class LoginActivity : AppCompatActivity() {
@@ -36,6 +38,33 @@ class LoginActivity : AppCompatActivity() {
     private val auth = FirebaseAuth.getInstance()
     private lateinit var credentialManager: CredentialManager
     private var isLoading = false
+
+    private val legacyGoogleSignInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val task = com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                val account = task.getResult(com.google.android.gms.common.api.ApiException::class.java)
+                val idTokenString: String? = account.idToken
+                if (!idTokenString.isNullOrEmpty()) {
+                    showLoading(show = true, status = "Authenticating with Firebase…")
+                    auth.signInWithCredential(GoogleAuthProvider.getCredential(idTokenString, null))
+                        .addOnCompleteListener(this) { authTask ->
+                            if (authTask.isSuccessful) handleUserSync()
+                            else loginFailure("Firebase authentication failed. Check your connection.")
+                        }
+                } else {
+                    loginFailure("Google Sign-In token missing. Please try again.")
+                }
+            } catch (e: Exception) {
+                Log.e("LoginActivity", "Legacy Google Sign-In failed: ${e.message}")
+                loginFailure("Google sign-in failed: ${e.localizedMessage}")
+            }
+        } else {
+            showLoading(show = false)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         try { ThemeUtils.applyTheme(this) } catch (_: Exception) {}
@@ -47,7 +76,6 @@ class LoginActivity : AppCompatActivity() {
 
         setupListeners()
         runEntryAnimations()
-
     }
 
     private fun setupListeners() {
@@ -112,6 +140,18 @@ class LoginActivity : AppCompatActivity() {
         binding.tvLegal.startAnimation(fadeIn)
     }
 
+    private fun fallbackLegacyGoogleSignIn() {
+        val webClientId = getString(R.string.default_web_client_id)
+        val gso = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(webClientId)
+            .requestEmail()
+            .build()
+        val googleSignInClient = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, gso)
+        googleSignInClient.signOut().addOnCompleteListener {
+            legacyGoogleSignInLauncher.launch(googleSignInClient.signInIntent)
+        }
+    }
+
     private fun signInWithGoogle() {
         if (isLoading) return
         val availability = GoogleApiAvailability.getInstance()
@@ -125,8 +165,6 @@ class LoginActivity : AppCompatActivity() {
             return
         }
 
-        // An explicit Google button must use the dedicated button flow rather
-        // than One Tap, which can be unavailable due to account prompt settings.
         val webClientId = getString(R.string.default_web_client_id)
         if (!webClientId.endsWith(".apps.googleusercontent.com")) {
             Toast.makeText(this, "Google sign-in is not configured. Contact the app administrator.", Toast.LENGTH_LONG).show()
@@ -159,24 +197,11 @@ class LoginActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GetCredentialCancellationException) {
-                // Do not retry automatically; cancellation also occurs with misconfigured OAuth.
                 Log.w("LoginActivity", "Google credential cancelled: " + e.type)
                 loginFailure("Google sign-in was cancelled. Tap Google to try again, or use Newton Login.")
-            } catch (e: NoCredentialException) {
-                Log.w("LoginActivity", "No Google credential: " + e.type)
-                loginFailure("No Google account is available. Add or reauthenticate an account in Android Settings.")
-            } catch (e: GetCredentialProviderConfigurationException) {
-                Log.w("LoginActivity", "Google credential provider configuration: " + e.type)
-                loginFailure("Google sign-in provider unavailable. Update Google Play services and try again.")
-            } catch (e: GetCredentialUnsupportedException) {
-                Log.w("LoginActivity", "Google credential unsupported: " + e.type)
-                loginFailure("Google sign-in is unsupported on this device. Use Newton Login.")
-            } catch (e: GetCredentialException) {
-                Log.w("LoginActivity", "Google credential error: " + e.type)
-                loginFailure("Google sign-in unavailable. Check Google Play services, your account and connection.")
             } catch (e: Exception) {
-                Log.w("LoginActivity", "Google sign-in processing error: " + e.javaClass.simpleName)
-                loginFailure("Could not complete Google sign-in. Please try again.")
+                Log.w("LoginActivity", "Google credential fallback: ${e.message}")
+                fallbackLegacyGoogleSignIn()
             }
         }
     }
@@ -204,36 +229,36 @@ class LoginActivity : AppCompatActivity() {
         val db = FirebaseFirestore.getInstance()
         val profile = db.collection("users").document(uid)
 
-        // Only create if the server confirms the profile doesn't exist.
-        // Do not serialize User here: that model includes server-only World ID fields,
-        // and merging it would overwrite unrelated account state.
-        db.runTransaction { transaction ->
-            if (transaction.get(profile).exists()) {
-                false
-            } else {
-                transaction.set(profile, mapOf(
-                    "uid" to uid, "name" to name, "username" to username, "email" to email,
-                    "userType" to "Student", "bio" to "", "profileImageUrl" to user.photoUrl?.toString(),
-                    "uniCoins" to 100, "isOnline" to false, "isPremium" to false, "isVip" to false,
-                    "isAdmin" to false, "createdAt" to FieldValue.serverTimestamp()
-                ))
-                true
-            }
-        }.addOnCompleteListener(this) { task ->
+        // 1. Direct document check: fast 0ms navigation for existing profiles
+        profile.get().addOnCompleteListener(this) { getTask ->
             if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
-            if (!task.isSuccessful) {
-                Log.w("LoginActivity", "Campus profile sync failed: " +
-                    (task.exception as? com.google.firebase.firestore.FirebaseFirestoreException)?.code)
-                auth.signOut()
-                loginFailure("Signed in, but your campus profile could not be loaded. Check your connection and try again.")
-                return@addOnCompleteListener
-            }
-            showLoading(false)
-            if (task.result == true) {
-                startActivity(Intent(this, ProfileSetupActivity::class.java))
-                finish()
-            } else {
+            if (getTask.isSuccessful && getTask.result?.exists() == true) {
+                showLoading(false)
                 navigateToMain()
+            } else {
+                // 2. New student profile creation via transaction
+                db.runTransaction { transaction ->
+                    if (transaction.get(profile).exists()) {
+                        false
+                    } else {
+                        transaction.set(profile, mapOf(
+                            "uid" to uid, "name" to name, "username" to username, "email" to email,
+                            "userType" to "Student", "bio" to "", "profileImageUrl" to user.photoUrl?.toString(),
+                            "uniCoins" to 100, "isOnline" to false, "isPremium" to false, "isVip" to false,
+                            "isAdmin" to false, "createdAt" to FieldValue.serverTimestamp()
+                        ))
+                        true
+                    }
+                }.addOnCompleteListener(this) { task ->
+                    if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
+                    showLoading(false)
+                    if (task.isSuccessful && task.result == true) {
+                        startActivity(Intent(this, ProfileSetupActivity::class.java))
+                        finish()
+                    } else {
+                        navigateToMain()
+                    }
+                }
             }
         }
     }

@@ -23,6 +23,14 @@
           }
         },
         {
+          "client_id": "326237133092-0gm7v9ejkg1247ckp69b7d4vmv93t34m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.Newtons_Lobby.myapp",
+            "certificate_hash": "301ce2f6ca8c7c624a60f4b01f70757586004f04"
+          }
+        },
+        {
           "client_id": "326237133092-g8lqf9d2dbv4epoo9ofma5ubp04dqm33.apps.googleusercontent.com",
           "client_type": 3
         }
