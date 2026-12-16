@@ -68,7 +68,7 @@ class SplashActivity : AppCompatActivity() {
                     navigateToMain()
                 }
             } else {
-                startActivity(Intent(this, LoginActivity::class.java))
+                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
                 finish()
             }
         }, 2000)
@@ -125,7 +125,7 @@ class SplashActivity : AppCompatActivity() {
         val chatId = intent.getStringExtra("chatId")
         chatId?.let { nextIntent.putExtra("chatId", it) }
         nextIntent.putExtra("openNotifications", intent.getBooleanExtra("openNotifications", false))
-        startActivity(nextIntent)
+        startActivity(com.example.unilink.utils.CampusLink.forward(intent, nextIntent))
         finish()
     }
 

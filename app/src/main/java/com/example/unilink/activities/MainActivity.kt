@@ -68,12 +68,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         if (auth.currentUser != null && ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
-            startActivity(Intent(this, SplashActivity::class.java))
+            startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, SplashActivity::class.java)))
             finish()
             return
         }
         if (auth.currentUser == null) {
-            startActivity(Intent(this, LoginActivity::class.java))
+            startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
             finish()
             return
         }
@@ -133,6 +133,52 @@ class MainActivity : AppCompatActivity() {
         refreshFcmTokenOnLaunch()
         checkForAppUpdates()
         openNotificationInbox(intent)
+        openCampusDestination(intent)
+    }
+
+    private fun openCampusDestination(source: Intent) {
+        if (auth.currentUser == null || !::binding.isInitialized) return
+        if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
+            startActivity(com.example.unilink.utils.CampusLink.forward(source, Intent(this, SplashActivity::class.java)))
+            finish()
+            return
+        }
+        val route = com.example.unilink.utils.CampusLink.consume(source) ?: return
+        when (route) {
+            "teams" -> startActivity(Intent(this, TeamSquadsHubActivity::class.java))
+            "clubs" -> startActivity(Intent(this, ClubsActivity::class.java))
+            "notifications" -> startActivity(Intent(this, NotificationsActivity::class.java))
+            "messages" -> openMainTab(R.id.nav_messages)
+            else -> when {
+                route.startsWith("team/") -> startActivity(Intent(this, ProjectDetailsActivity::class.java)
+                    .putExtra("projectId", route.removePrefix("team/")))
+                route.startsWith("chat/") -> openSharedChat(route.removePrefix("chat/"))
+            }
+        }
+    }
+
+    private fun openSharedChat(chatId: String) {
+        val uid = auth.currentUser?.uid ?: return
+        com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            .collection("chats").document(chatId)
+            .get(com.google.firebase.firestore.Source.SERVER)
+            .addOnCompleteListener(this) { task ->
+                if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
+                if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) return@addOnCompleteListener
+                val doc = if (task.isSuccessful) task.result else null
+                val participants = (doc?.get("participants") as? List<*>)?.filterIsInstance<String>().orEmpty()
+                val group = doc?.getBoolean("isGroup") == true
+                val peer = participants.firstOrNull { it != uid }
+                if (doc?.exists() != true || uid !in participants || (!group && (peer == null || participants.distinct().size != 2))) {
+                    android.widget.Toast.makeText(this, "Conversation unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                    return@addOnCompleteListener
+                }
+                startActivity(Intent(this, ChatActivity::class.java)
+                    .putExtra("chatId", chatId)
+                    .putExtra("isGroup", group)
+                    .putExtra("chatName", if (group) doc.getString("groupName") ?: "Group chat" else "Chat")
+                    .putExtra("receiverId", if (group) "" else peer))
+            }
     }
 
     private fun refreshFcmTokenOnLaunch() {
@@ -149,7 +195,13 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (auth.currentUser != null) openNotificationInbox(intent)
+        if (auth.currentUser != null) {
+            openCampusDestination(intent)
+            if (!isFinishing) openNotificationInbox(intent)
+        } else if (com.example.unilink.utils.CampusLink.destination(intent) != null) {
+            startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
+            finish()
+        }
     }
 
     private fun checkAndRequestPermissions() {

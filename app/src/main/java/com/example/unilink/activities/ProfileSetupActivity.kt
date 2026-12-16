@@ -233,6 +233,9 @@ class ProfileSetupActivity : AppCompatActivity() {
             binding.progressBar.visibility = View.GONE
             if (success) {
                 Toast.makeText(this, "Profile Saved!", Toast.LENGTH_SHORT).show()
+                if (com.example.unilink.utils.CampusLink.destination(intent) != null) {
+                    startActivity(com.example.unilink.utils.CampusLink.forward(intent, android.content.Intent(this, MainActivity::class.java)))
+                }
                 finish()
             } else {
                 Toast.makeText(this, "Failed to save profile", Toast.LENGTH_SHORT).show()

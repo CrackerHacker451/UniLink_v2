@@ -66,7 +66,7 @@ class ProjectDetailsActivity : AppCompatActivity() {
 
         binding.btnShare.setOnClickListener {
             val id = projectId ?: return@setOnClickListener
-            val shareUrl = "https://uni-link-b7f2c.web.app/#team/$id"
+            val shareUrl = runCatching { com.example.unilink.utils.CampusLink.teamWebUrl(id) }.getOrNull() ?: return@setOnClickListener
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, "Join my project team on Newton's Lobby: $shareUrl")
