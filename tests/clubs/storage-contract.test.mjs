@@ -14,8 +14,9 @@ before(async () => {
   await env.clearFirestore();
   await env.clearStorage();
   await env.withSecurityRulesDisabled(async c=>{
-    await setDoc(doc(c.firestore(),'chats','alice_bob'),{participants:['alice','bob'],isGroup:false});
-    await setDoc(doc(c.firestore(),'projects','project-1'),{ownerId:'alice',members:['alice','bob']});
+    const db = c.firestore();
+    await setDoc(doc(db,'chats','alice_bob'),{participants:['alice','bob'],isGroup:false});
+    await setDoc(doc(db,'projects','project-1'),{ownerId:'alice',members:['alice','bob']});
   });
 });
 after(async()=>{await env?.cleanup()});

@@ -10,8 +10,11 @@ object CampusLink {
 
     fun parse(raw: String?): String? {
         if (raw == null || raw.length > 240) return null
-        if (raw == "teams" || raw == "clubs") return raw
-        return raw.takeIf { it.startsWith("team/") && teamId.matches(it.removePrefix("team/")) }
+        if (raw in setOf("teams", "clubs", "messages", "notifications")) return raw
+        return raw.takeIf {
+            (it.startsWith("team/") || it.startsWith("chat/")) &&
+                teamId.matches(it.substringAfter('/'))
+        }
     }
 
     fun destination(intent: Intent): String? {
