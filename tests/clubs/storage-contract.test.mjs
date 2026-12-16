@@ -49,3 +49,12 @@ test('new post and project media are scoped to an owner or project member',async
   await assertSucceeds(uploadBytes(ref(b,'teams/project-1/attachments/bob/photo.jpg'),bytes,jpg));
   await assertFails(uploadBytes(ref(c,'teams/project-1/attachments/carol/photo.jpg'),bytes,jpg));
 });
+
+test('team cover persists at the owner path for members only', async () => {
+  const path = 'teams/project-1/banner/alice/cover.jpg';
+  await assertSucceeds(uploadBytes(ref(bucket('alice'),path),bytes,jpg));
+  await assertSucceeds(getDownloadURL(ref(bucket('bob'),path)));
+  await assertFails(getDownloadURL(ref(bucket('carol'),path)));
+  await assertFails(uploadBytes(ref(bucket('bob'),path),bytes,jpg));
+  await assertFails(uploadBytes(ref(bucket('bob'),'teams/project-1/banner/bob/cover.jpg'),bytes,jpg));
+});

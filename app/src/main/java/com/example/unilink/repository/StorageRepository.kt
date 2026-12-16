@@ -149,10 +149,21 @@ class StorageRepository {
         file(owner, "vault_files/$owner/${UUID.randomUUID()}.pdf", fileUri, "application/pdf", onComplete)
     }
 
+    private fun bannerPath(teamId: String, owner: String) = "teams/$teamId/banner/$owner/cover.jpg"
+
+    fun teamBanner(teamId: String, owner: String, done: (String?) -> Unit) {
+        val viewer = uid() ?: return done(null)
+        if (teamId.isBlank() || '/' in teamId || owner.isBlank() || '/' in owner) return done(null)
+        val ref = storage?.reference?.child(bannerPath(teamId, owner)) ?: return done(null)
+        ref.downloadUrl.addOnCompleteListener { result ->
+            done(if (result.isSuccessful && uid() == viewer) result.result.toString() else null)
+        }
+    }
+
     fun uploadTeamBanner(teamId: String, imageUri: Uri, onComplete: (String?) -> Unit) {
         if (teamId.isBlank() || '/' in teamId) return onComplete(null)
         val owner = uid() ?: return onComplete(null)
-        image("teams/$teamId/banner/$owner/cover.jpg", imageUri, 800, 500, onComplete)
+        image(bannerPath(teamId, owner), imageUri, 800, 500, onComplete)
     }
 
     fun uploadDareVideo(context: Context, videoUri: Uri, onResult: (String?) -> Unit) {
