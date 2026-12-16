@@ -38,6 +38,8 @@ import com.example.unilink.utils.SwipeReplyCallback
 import com.example.unilink.utils.ThemeUtils
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.android.material.snackbar.Snackbar
 
 class ChatActivity : AppCompatActivity() {
 
@@ -455,7 +457,7 @@ class ChatActivity : AppCompatActivity() {
             currentUserId = auth.currentUser?.uid ?: "",
             chatId = chatId ?: "",
             onMessageClick = { msg, _ -> showMessageActions(msg) },
-            onMessageDoubleTap = { msg -> chatRepository.toggleReaction(chatId!!, msg.messageId, "❤️") },
+            onMessageDoubleTap = { msg -> if (!isProjectSync) chatRepository.toggleReaction(chatId!!, msg.messageId, "❤️") },
             onPollVote = { _, _ -> },
             onDuelAccept = { msg -> acceptDuelChallenge(msg) }
         )
@@ -497,7 +499,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun showMessageActions(msg: ChatMessage) {
         val actions = mutableListOf("Copy", "Forward")
-        if (msg.senderId == auth.currentUser?.uid) {
+        if (!isProjectSync && msg.senderId == auth.currentUser?.uid) {
             actions.add("Edit")
             actions.add("Delete")
         }
@@ -508,7 +510,7 @@ class ChatActivity : AppCompatActivity() {
                 when (actions[which]) {
                     "Copy" -> {
                         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val decrypted = EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
+                        val decrypted = msg.webText ?: EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
                         val clip = android.content.ClipData.newPlainText("UniLink Message", decrypted)
                         clipboard.setPrimaryClip(clip)
                         Toast.makeText(this, "Message copied", Toast.LENGTH_SHORT).show()
@@ -531,7 +533,7 @@ class ChatActivity : AppCompatActivity() {
         val dialogBinding = com.example.unilink.databinding.BottomSheetForwardBinding.inflate(layoutInflater)
         dialog.setContentView(dialogBinding.root)
 
-        val decryptedText = EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
+        val decryptedText = msg.webText ?: EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
 
         chatRepository.getRecentChats { rooms ->
             val adapter = com.example.unilink.adapters.ChatRoomAdapter(rooms, auth.currentUser?.uid ?: "") { room ->
@@ -551,13 +553,13 @@ class ChatActivity : AppCompatActivity() {
     private fun enterReplyMode(msg: ChatMessage) {
         replyToMessage = msg
         binding.replyPreview.visibility = View.VISIBLE
-        binding.tvReplyTarget.text = EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
+        binding.tvReplyTarget.text = msg.webText ?: EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
         binding.etMessage.requestFocus()
     }
 
     private fun enterEditMode(msg: ChatMessage) {
         editingMessage = msg
-        binding.etMessage.setText(EncryptionUtils.decrypt(msg.messageText, chatId ?: ""))
+        binding.etMessage.setText(msg.webText ?: EncryptionUtils.decrypt(msg.messageText, chatId ?: ""))
         binding.btnSend.setImageResource(android.R.drawable.ic_menu_edit)
         binding.etMessage.requestFocus()
     }
@@ -574,22 +576,32 @@ class ChatActivity : AppCompatActivity() {
         val cid = chatId ?: return
         val rid = receiverId ?: ""
 
-        if (editingMessage != null) {
-            chatRepository.editMessage(cid, editingMessage!!.messageId, text, isGroup) {
+        val draft = binding.etMessage.text.toString()
+        val edit = editingMessage
+        val reply = replyToMessage
+        binding.btnSend.isEnabled = false
+        val complete: (Boolean) -> Unit = complete@{ success ->
+            val views = _binding ?: return@complete
+            views.btnSend.isEnabled = true
+            if (!success) {
+                Toast.makeText(this, R.string.chat_send_failed, Toast.LENGTH_SHORT).show()
+                return@complete
+            }
+            if (editingMessage === edit && replyToMessage === reply && views.etMessage.text.toString() == draft) {
+                views.etMessage.setText("")
                 editingMessage = null
-                binding.btnSend.setImageResource(android.R.drawable.ic_menu_send)
+                views.btnSend.setImageResource(android.R.drawable.ic_menu_send)
+                cancelReply()
             }
-        } else {
-            val replyTextDecrypted = replyToMessage?.let { EncryptionUtils.decrypt(it.messageText, cid) }
-            chatRepository.sendMessage(cid, text, currentUsername, isGroup, rid, replyToMessage?.messageId, replyTextDecrypted, isProjectSync) {
-                if (it) {
-                    cancelReply()
-                    playSendSound()
-                    HapticUtils.playSuccess(binding.btnSend)
-                }
-            }
+            playSendSound()
+            HapticUtils.playSuccess(views.btnSend)
         }
-        binding.etMessage.setText("")
+        if (edit != null) {
+            chatRepository.editMessage(cid, edit.messageId, text, isGroup, complete)
+        } else {
+            val original = reply?.let { it.webText ?: EncryptionUtils.decrypt(it.messageText, cid) }
+            chatRepository.sendMessage(cid, text, currentUsername, isGroup, rid, reply?.messageId, original, isProjectSync, complete)
+        }
     }
 
     private fun playSendSound() {
@@ -611,7 +623,7 @@ class ChatActivity : AppCompatActivity() {
                 binding.btnSend.visibility = if (hasText) View.VISIBLE else View.GONE
                 binding.btnVoice.visibility = if (hasText) View.GONE else View.VISIBLE
                 
-                chatId?.let { id ->
+                if (!isProjectSync) chatId?.let { id ->
                     if (hasText) {
                         chatRepository.setTypingStatus(id, true)
                         typingHandler.removeCallbacks(stopTypingRunnable)
@@ -809,16 +821,63 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun listenForMessages() {
-        chatId?.let { id ->
-            messageListener = chatRepository.listenForMessages(id, isProjectSync) { messages ->
-                if (_binding == null) return@listenForMessages
-                adapter.updateMessages(messages) {
-                    if (messages.isNotEmpty()) {
-                        binding.rvMessages.post {
-                            binding.rvMessages.smoothScrollToPosition(adapter.itemCount - 1)
-                        }
-                    }
+    private var oldest: DocumentSnapshot? = null
+    private var generation = 0
+
+    private fun loadOlder() {
+        val id = chatId ?: return
+        val before = oldest ?: return
+        val ticket = generation
+        binding.loadOlder.isEnabled = false
+        chatRepository.olderMessages(id, isProjectSync, before, { start, more ->
+            val views = _binding
+            if (ticket == generation && views != null) {
+                views.loadOlder.isEnabled = true
+                if (start == null) views.loadOlder.visibility = View.GONE
+                else listenForMessages(start, more)
+            }
+        }, {
+            val views = _binding
+            if (ticket == generation && views != null) {
+                views.loadOlder.isEnabled = true
+                Snackbar.make(views.root, R.string.chat_load_failed, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.chat_retry) { if (_binding != null) loadOlder() }.show()
+            }
+        })
+    }
+
+    private fun listenForMessages(start: DocumentSnapshot? = null, more: Boolean = false) {
+        val id = chatId ?: return
+        val ticket = ++generation
+        messageListener?.remove()
+        binding.loadOlder.setOnClickListener { loadOlder() }
+        messageListener = chatRepository.listenForMessages(id, isProjectSync, start, {
+            val views = _binding
+            if (views != null && ticket == generation) {
+                generation++
+                adapter.updateMessages(emptyList())
+                views.loadOlder.visibility = View.GONE
+                Snackbar.make(views.root, R.string.chat_load_failed, Snackbar.LENGTH_INDEFINITE)
+                    .setAction(R.string.chat_retry) { if (_binding != null) listenForMessages(start, more) }.show()
+            }
+        }) update@{ rows, first, hasOlder ->
+            val views = _binding ?: return@update
+            if (generation != ticket) return@update
+            oldest = first
+            val available = if (start == null) hasOlder else more
+            views.loadOlder.visibility = if (available && first != null) View.VISIBLE else View.GONE
+            val list = views.rvMessages
+            val layout = list.layoutManager as LinearLayoutManager
+            val atBottom = adapter.itemCount == 0 || !list.canScrollVertically(1)
+            val position = layout.findFirstVisibleItemPosition()
+            val anchor = adapter.currentList.getOrNull(position)
+            val offset = layout.findViewByPosition(position)?.top?.minus(list.paddingTop) ?: 0
+            adapter.updateMessages(rows) committed@{
+                if (_binding == null || ticket != generation || adapter.itemCount == 0) return@committed
+                if (atBottom) list.scrollToPosition(adapter.itemCount - 1)
+                else if (anchor != null) {
+                    val index = adapter.currentList.indexOf(anchor)
+                    if (index >= 0) layout.scrollToPositionWithOffset(index, offset)
                 }
             }
         }
@@ -833,7 +892,7 @@ class ChatActivity : AppCompatActivity() {
         super.onPause()
         chatId?.let { id ->
             typingHandler.removeCallbacks(stopTypingRunnable)
-            chatRepository.setTypingStatus(id, false)
+            if (!isProjectSync) chatRepository.setTypingStatus(id, false)
         }
     }
 

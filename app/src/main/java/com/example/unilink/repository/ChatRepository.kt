@@ -8,6 +8,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -68,7 +71,7 @@ class ChatRepository {
             db.collection("users").document(finalReceiverId).get()
                 .addOnSuccessListener { doc ->
                     val blockedUsers = doc.get("blockedUsers") as? List<*>
-                    if (blockedUsers?.contains(currentUserId) == true) {
+                    if (auth.currentUser?.uid != currentUserId || blockedUsers?.contains(currentUserId) == true) {
                         Log.e("ChatRepo", "Message blocked by receiver")
                         onComplete(false)
                     } else {
@@ -447,30 +450,42 @@ class ChatRepository {
         }
     }
 
-    fun listenForMessages(chatId: String, isProjectSync: Boolean = false, onMessagesUpdate: (List<ChatMessage>) -> Unit): ListenerRegistration {
-        val ref = if (isProjectSync) db.collection("hl_teams").document(chatId).collection("messages")
-                  else db.collection("chats").document(chatId).collection("messages")
+    private fun messages(id: String, project: Boolean): Query =
+        db.collection(if (project) "hl_teams" else "chats").document(id)
+            .collection("messages").orderBy("timestamp", Query.Direction.ASCENDING)
 
-        return ref.orderBy("timestamp", com.google.firebase.firestore.Query.Direction.ASCENDING)
-            .limitToLast(50)
-            .addSnapshotListener { snapshots, e ->
-                if (e != null || snapshots == null) {
-                    Log.e("ChatRepo", "Error listening for messages", e)
-                    return@addSnapshotListener
-                }
-                val messages = snapshots.mapNotNull { doc ->
-                    try {
-                        doc.toObject(ChatMessage::class.java).apply {
-                            if (this.messageId.isEmpty()) {
-                                this.messageId = doc.id
-                            }
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-                onMessagesUpdate(messages)
+    // Read one extra document to distinguish the last page from a full page.
+    fun olderMessages(id: String, project: Boolean, before: DocumentSnapshot,
+                      done: (DocumentSnapshot?, Boolean) -> Unit, failed: () -> Unit) {
+        if (before.metadata.hasPendingWrites()) return failed()
+        messages(id, project).endBefore(before).limitToLast(51).get(Source.SERVER)
+            .addOnSuccessListener { page ->
+                done(page.documents.takeLast(50).firstOrNull(), page.size() > 50)
+            }.addOnFailureListener { failed() }
+    }
+
+    // One ordered snapshot owns the entire visible range. The document cursor
+    // also resolves equal timestamps, so history never duplicates the live tail.
+    fun listenForMessages(id: String, project: Boolean, start: DocumentSnapshot?,
+                          failed: () -> Unit,
+                          update: (List<ChatMessage>, DocumentSnapshot?, Boolean) -> Unit): ListenerRegistration {
+        val query = messages(id, project)
+        val window = if (start == null) query.limitToLast(51) else query.startAt(start)
+        return window.addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) {
+                failed()
+                return@addSnapshotListener
             }
+            val docs = if (start == null) snapshot.documents.takeLast(50) else snapshot.documents
+            val rows = docs.mapNotNull { doc ->
+                try {
+                    doc.toObject(ChatMessage::class.java)?.apply { messageId = doc.id }
+                } catch (_: RuntimeException) {
+                    null
+                }
+            }
+            update(rows, docs.firstOrNull(), snapshot.size() > 50)
+        }
     }
 
     fun observeChatRoom(chatId: String, onUpdate: (ChatRoom?) -> Unit): ListenerRegistration {
