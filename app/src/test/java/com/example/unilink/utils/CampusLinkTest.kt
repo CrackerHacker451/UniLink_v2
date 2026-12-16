@@ -10,6 +10,7 @@ class CampusLinkTest {
         assertEquals("messages", CampusLink.parse("messages"))
         assertEquals("notifications", CampusLink.parse("notifications"))
         assertEquals("chat/Ab_123-xy", CampusLink.parse("chat/Ab_123-xy"))
+        assertEquals("live/Ab_123-xy", CampusLink.parse("live/Ab_123-xy"))
         assertEquals("team/Ab_123-xy", CampusLink.parse("team/Ab_123-xy"))
     }
     @Test fun rejectUnknownOrMalformedRoutes() {

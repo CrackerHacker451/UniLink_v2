@@ -1,237 +1,89 @@
 package com.example.unilink.repository
 
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
-import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.*
 
 data class CampusLiveStream(
-    val streamId: String = "",
-    val title: String = "",
-    val description: String = "",
-    val hostUid: String = "",
-    val hostName: String = "",
-    val hostAvatarUrl: String? = null,
-    val isPrivate: Boolean = false,
-    val isLive: Boolean = true,
-    val viewerCount: Int = 1,
-    val startedAtDate: java.util.Date? = null
+    val streamId: String = "", val title: String = "", val description: String = "",
+    val hostUid: String = "", val hostName: String = "", val hostAvatarUrl: String? = null,
+    val isPrivate: Boolean = false, val isLive: Boolean = true, val viewerCount: Int = 0,
+    val startedAtDate: java.util.Date? = null, val heartbeat: Long = 0L
 )
-
-data class StreamChatMessage(
-    val id: String = "",
-    val senderName: String = "",
-    val messageText: String = "",
-    val isVip: Boolean = false
-)
-
-data class StreamReaction(
-    val id: String = "",
-    val emoji: String = "❤️",
-    val startX: Float = 300f
-)
+data class StreamChatMessage(val id: String = "", val senderName: String = "", val messageText: String = "", val isVip: Boolean = false)
+data class StreamReaction(val id: String = "", val emoji: String = "❤️", val startX: Float = 300f)
 
 class LiveStreamRepository {
-
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
-
+    private val streams = db.collection("live_streams")
+    companion object {
+        const val PROTOCOL = "stage-v2"
+        const val MAX_VIEWERS = 3
+        const val EXPIRY_MS = 90_000L
+        fun fresh(at: Long, now: Long = System.currentTimeMillis()) = at > 0 && now - at < EXPIRY_MS && at <= now + 30_000L
+        fun parse(doc: DocumentSnapshot): CampusLiveStream? {
+            if (doc.getString("protocol") != PROTOCOL || doc.getBoolean("isPrivate") != false || doc.getBoolean("isLive") != true) return null
+            return CampusLiveStream(doc.id, doc.getString("title").orEmpty(), doc.getString("description").orEmpty(),
+                doc.getString("hostUid").orEmpty(), doc.getString("hostName") ?: "Campus host", viewerCount =
+                (doc.getLong("viewerCount") ?: 0L).coerceIn(0L, MAX_VIEWERS.toLong()).toInt(),
+                startedAtDate = doc.getTimestamp("startedAt")?.toDate(), heartbeat = doc.getTimestamp("heartbeatAt")?.toDate()?.time ?: 0L)
+        }
+    }
     fun publishLiveStream(title: String, description: String, isPrivate: Boolean, onComplete: (Boolean, String?) -> Unit) {
-        val uid = auth.currentUser?.uid ?: return onComplete(false, null)
-        val streamId = db.collection("live_streams").document().id
-
-        db.collection("users").document(uid).get().addOnSuccessListener { doc ->
-            val name = doc.getString("name") ?: auth.currentUser?.displayName ?: "Campus Host"
-            val avatar = doc.getString("profileImageUrl") ?: auth.currentUser?.photoUrl?.toString()
-
-            val streamData = hashMapOf(
-                "streamId" to streamId,
-                "title" to title,
-                "description" to description,
-                "hostUid" to uid,
-                "hostName" to name,
-                "hostAvatarUrl" to avatar,
-                "isPrivate" to isPrivate,
-                "isLive" to true,
-                "viewerCount" to 1,
-                "startedAt" to FieldValue.serverTimestamp()
-            )
-
-            db.collection("live_streams").document(streamId).set(streamData)
-                .addOnCompleteListener { task ->
-                    if (task.isSuccessful) {
-                        // Announce live stream to campus feed
-                        LiveFeedRepository().publishPulse("🔴 $name is now LIVE: '$title'! Tap to join stream! 📺")
-                    }
-                    onComplete(task.isSuccessful, if (task.isSuccessful) streamId else null)
-                }
-        }.addOnFailureListener {
-            onComplete(false, null)
-        }
+        val user = auth.currentUser ?: return onComplete(false, null)
+        val name = user.displayName?.trim()?.take(80)?.takeIf { it.isNotBlank() } ?: "Campus host"
+        if (isPrivate || title.trim().length !in 1..80 || description.length > 500) return onComplete(false, null)
+        val ref = streams.document()
+        ref.set(mapOf("streamId" to ref.id, "protocol" to PROTOCOL, "title" to title.trim(), "description" to description.trim(),
+            "hostUid" to user.uid, "hostName" to name, "isPrivate" to false, "isLive" to true, "viewerCount" to 0,
+            "startedAt" to FieldValue.serverTimestamp(), "heartbeatAt" to FieldValue.serverTimestamp()))
+            .addOnCompleteListener { onComplete(it.isSuccessful, if (it.isSuccessful) ref.id else null) }
     }
-
-    fun observeActiveStreams(onUpdate: (List<CampusLiveStream>) -> Unit): ListenerRegistration {
-        wipeOldLiveStreams()
-        return db.collection("live_streams")
-            .whereEqualTo("isLive", true)
-            .addSnapshotListener { snapshot, e ->
-                if (e != null || snapshot == null) {
-                    onUpdate(emptyList())
-                    return@addSnapshotListener
-                }
-
-                val streams = snapshot.mapNotNull { doc ->
-                    try {
-                        val id = doc.getString("streamId") ?: doc.id
-                        val title = doc.getString("title") ?: "Campus Live Stream"
-                        val desc = doc.getString("description") ?: ""
-                        val hostUid = doc.getString("hostUid") ?: ""
-                        val hostName = doc.getString("hostName") ?: "Campus Host"
-                        val avatar = doc.getString("hostAvatarUrl")
-                        val isPrivate = doc.getBoolean("isPrivate") ?: false
-                        val isLive = doc.getBoolean("isLive") ?: true
-                        val viewers = (doc.getLong("viewerCount") ?: 1L).toInt()
-
-                        CampusLiveStream(
-                            streamId = id,
-                            title = title,
-                            description = desc,
-                            hostUid = hostUid,
-                            hostName = hostName,
-                            hostAvatarUrl = avatar,
-                            isPrivate = isPrivate,
-                            isLive = isLive,
-                            viewerCount = viewers
-                        )
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-
-                onUpdate(streams)
+    fun observeActiveStreams(onUpdate: (List<CampusLiveStream>) -> Unit): ListenerRegistration =
+        observeDirectory(onUpdate) { onUpdate(emptyList()) }
+    fun observeDirectory(onUpdate: (List<CampusLiveStream>) -> Unit, onError: () -> Unit): ListenerRegistration =
+        streams.whereEqualTo("protocol", PROTOCOL).whereEqualTo("isPrivate", false).whereEqualTo("isLive", true)
+            .limit(100).addSnapshotListener { snap, error ->
+                if (error != null || snap == null) onError()
+                else if (!snap.metadata.isFromCache) onUpdate(snap.documents.mapNotNull(::parse).sortedByDescending { it.heartbeat })
             }
-    }
-
     fun endLiveStream(streamId: String) {
-        if (streamId.isEmpty()) return
-        db.collection("live_streams").document(streamId).update(
-            "isLive", false,
-            "endedAt", FieldValue.serverTimestamp()
-        )
+        if (streamId.isNotBlank()) streams.document(streamId).update("isLive", false, "viewerCount", 0, "endedAt", FieldValue.serverTimestamp())
     }
-
-    fun wipeOldLiveStreams(onComplete: (() -> Unit)? = null) {
-        db.collection("live_streams").get().addOnSuccessListener { snapshot ->
-            val batch = db.batch()
-            val twoHoursAgo = System.currentTimeMillis() - (2 * 60 * 60 * 1000L)
-            var count = 0
-            for (doc in snapshot.documents) {
-                val isLive = doc.getBoolean("isLive") ?: false
-                val startedAtTs = doc.getTimestamp("startedAt")?.toDate()?.time ?: 0L
-                if (!isLive || startedAtTs < twoHoursAgo) {
-                    batch.delete(doc.reference)
-                    count++
-                }
-            }
-            if (count > 0) {
-                batch.commit().addOnCompleteListener { onComplete?.invoke() }
-            } else {
-                onComplete?.invoke()
-            }
-        }.addOnFailureListener {
-            onComplete?.invoke()
-        }
+    // Never delete other users' streams when opening the directory. Expiry is handled by heartbeat.
+    fun wipeOldLiveStreams(onComplete: (() -> Unit)? = null) { onComplete?.invoke() }
+    fun sendStreamChatMessage(streamId: String, text: String, done: (Boolean) -> Unit = {}) {
+        val user = auth.currentUser ?: return done(false)
+        val value = text.trim()
+        if (streamId.isBlank() || value.length !in 1..500) return done(false)
+        val ref = streams.document(streamId).collection("chat").document()
+        ref.set(mapOf("id" to ref.id, "senderUid" to user.uid, "senderName" to (user.displayName?.take(80) ?: "Student"),
+            "messageText" to value, "timestamp" to FieldValue.serverTimestamp()))
+            .addOnCompleteListener { done(it.isSuccessful) }
     }
-
-    fun sendStreamChatMessage(streamId: String, text: String) {
-        val uid = auth.currentUser?.uid ?: return
-        if (streamId.isEmpty() || text.isBlank()) return
-
-        val currentUser = auth.currentUser
-        val fallbackName = currentUser?.displayName ?: "Campus Peer"
-
-        db.collection("users").document(uid).get().addOnSuccessListener { doc ->
-            val name = doc.getString("name") ?: fallbackName
-            val isPro = doc.getBoolean("isPremium") ?: false
-
-            val msgRef = db.collection("live_streams").document(streamId).collection("chat").document()
-            val msgData = hashMapOf(
-                "id" to msgRef.id,
-                "senderName" to name,
-                "messageText" to text,
-                "isVip" to isPro,
-                "timestamp" to FieldValue.serverTimestamp()
-            )
-
-            msgRef.set(msgData)
-        }.addOnFailureListener {
-            val msgRef = db.collection("live_streams").document(streamId).collection("chat").document()
-            val msgData = hashMapOf(
-                "id" to msgRef.id,
-                "senderName" to fallbackName,
-                "messageText" to text,
-                "isVip" to false,
-                "timestamp" to FieldValue.serverTimestamp()
-            )
-            msgRef.set(msgData)
-        }
-    }
-
     fun observeStreamChat(streamId: String, onUpdate: (List<StreamChatMessage>) -> Unit): ListenerRegistration? {
-        if (streamId.isEmpty()) return null
-
-        return db.collection("live_streams").document(streamId).collection("chat")
-            .orderBy("timestamp", Query.Direction.ASCENDING)
+        if (streamId.isBlank()) return null
+        return streams.document(streamId).collection("chat").orderBy("timestamp", Query.Direction.DESCENDING).limit(50)
             .addSnapshotListener { snapshot, e ->
-                if (e != null || snapshot == null) {
-                    onUpdate(emptyList())
-                    return@addSnapshotListener
-                }
-
-                val messages = snapshot.mapNotNull { doc ->
-                    try {
-                        val id = doc.getString("id") ?: doc.id
-                        val sender = doc.getString("senderName") ?: "Student"
-                        val text = doc.getString("messageText") ?: ""
-                        val isVip = doc.getBoolean("isVip") ?: false
-
-                        StreamChatMessage(id = id, senderName = sender, messageText = text, isVip = isVip)
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-
-                onUpdate(messages)
+                if (e == null && snapshot != null && !snapshot.metadata.isFromCache)
+                    onUpdate(snapshot.documents.map { StreamChatMessage(it.id, it.getString("senderName") ?: "Student", it.getString("messageText").orEmpty()) }.reversed())
             }
     }
-
     fun sendStreamReaction(streamId: String, emoji: String) {
-        if (streamId.isEmpty()) return
-        val randomX = (100..800).random().toFloat()
-        val ref = db.collection("live_streams").document(streamId).collection("reactions").document()
-        val data = hashMapOf(
-            "id" to ref.id,
-            "emoji" to emoji,
-            "startX" to randomX,
-            "timestamp" to FieldValue.serverTimestamp()
-        )
-        ref.set(data)
+        val uid = auth.currentUser?.uid ?: return
+        if (streamId.isBlank() || emoji !in setOf("❤️","👏","🔥")) return
+        val ref = streams.document(streamId).collection("reactions").document()
+        ref.set(mapOf("id" to ref.id, "senderUid" to uid, "emoji" to emoji, "timestamp" to FieldValue.serverTimestamp()))
     }
-
     fun observeStreamReactions(streamId: String, onReactionReceived: (StreamReaction) -> Unit): ListenerRegistration? {
-        if (streamId.isEmpty()) return null
-        return db.collection("live_streams").document(streamId).collection("reactions")
-            .addSnapshotListener { snapshot, e ->
-                if (e != null || snapshot == null) return@addSnapshotListener
-                snapshot.documentChanges.forEach { change ->
-                    if (change.type == com.google.firebase.firestore.DocumentChange.Type.ADDED) {
-                        val doc = change.document
-                        val id = doc.getString("id") ?: doc.id
-                        val emoji = doc.getString("emoji") ?: "❤️"
-                        val startX = (doc.getDouble("startX") ?: 300.0).toFloat()
-                        onReactionReceived(StreamReaction(id = id, emoji = emoji, startX = startX))
-                    }
+        if (streamId.isBlank()) return null
+        var initial = true
+        return streams.document(streamId).collection("reactions").orderBy("timestamp", Query.Direction.DESCENDING).limit(30)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+                if (initial) { initial = false; return@addSnapshotListener }
+                snapshot.documentChanges.filter { it.type == DocumentChange.Type.ADDED }.forEach {
+                    onReactionReceived(StreamReaction(it.document.id, it.document.getString("emoji") ?: "❤️"))
                 }
             }
     }

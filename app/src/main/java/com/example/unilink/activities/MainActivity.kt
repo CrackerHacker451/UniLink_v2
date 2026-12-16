@@ -153,6 +153,8 @@ class MainActivity : AppCompatActivity() {
                 route.startsWith("team/") -> startActivity(Intent(this, ProjectDetailsActivity::class.java)
                     .putExtra("projectId", route.removePrefix("team/")))
                 route.startsWith("chat/") -> openSharedChat(route.removePrefix("chat/"))
+                route.startsWith("live/") -> startActivity(Intent(this, LiveStreamActivity::class.java)
+                    .putExtra("channelId", route.removePrefix("live/")))
             }
         }
     }
