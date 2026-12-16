@@ -62,6 +62,7 @@ class StageMedia(private val context: Context) {
         config.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         val pc = factory.createPeerConnection(config, observer) ?: error("Peer unavailable")
         peers.add(pc)
+        try {
         if (host) {
             val direction = RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_ONLY, listOf("stage"))
             val sender = pc.addTransceiver(checkNotNull(video), direction)?.sender ?: error("Video sender unavailable")
@@ -73,6 +74,10 @@ class StageMedia(private val context: Context) {
             }
         }
         return pc
+        } catch (e: Exception) {
+            closePeer(pc)
+            throw e
+        }
     }
     fun attach(view: SurfaceViewRenderer, track: VideoTrack, mirror: Boolean) {
         if (closed) return

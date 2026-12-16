@@ -12,7 +12,7 @@ object CampusLink {
         if (raw == null || raw.length > 240) return null
         if (raw in setOf("teams", "clubs", "messages", "notifications")) return raw
         return raw.takeIf {
-            (it.startsWith("team/") || it.startsWith("chat/")) &&
+            (it.startsWith("team/") || it.startsWith("chat/") || it.startsWith("live/")) &&
                 teamId.matches(it.substringAfter('/'))
         }
     }

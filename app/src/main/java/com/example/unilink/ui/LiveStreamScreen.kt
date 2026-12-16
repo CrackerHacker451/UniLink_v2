@@ -34,14 +34,21 @@ fun LiveStreamScreen(
     var create by remember { mutableStateOf(initialCreate) }
     var title by remember { mutableStateOf("") };var description by remember { mutableStateOf("") }
     val repo=remember { LiveStreamRepository() }
+    val context=LocalContext.current
     val sid=active?.streamId.orEmpty()
     var messages by remember(sid) { mutableStateOf<List<StreamChatMessage>>(emptyList()) }
     var input by remember(sid) { mutableStateOf("") }
     var sending by remember(sid) { mutableStateOf(false) }
     var chatError by remember(sid) { mutableStateOf("") }
+    var reaction by remember(sid) { mutableStateOf("") }
+    var reactionAt by remember(sid) { mutableStateOf(0L) }
+    LaunchedEffect(reactionAt) {
+        if (reactionAt > 0) { kotlinx.coroutines.delay(1500); reaction = "" }
+    }
     DisposableEffect(sid) {
         val listener=repo.observeStreamChat(sid) { messages=it }
-        onDispose { listener?.remove() }
+        val reactions=repo.observeStreamReactions(sid) { reaction=it.emoji;reactionAt=System.currentTimeMillis() }
+        onDispose { listener?.remove();reactions?.remove() }
     }
     BackHandler { if(active!=null || busy) onExit() else onBack() }
     MaterialTheme(colorScheme=colors) {
@@ -76,6 +83,7 @@ fun LiveStreamScreen(
                 Box(Modifier.fillMaxWidth().aspectRatio(4f/3f).background(Color.Black,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
                     if(media!=null&&track!=null) StageVideo(media,track,mirror)
                     else Text("Waiting for broadcast video…",color=Color.White)
+                    if (reaction.isNotBlank()) Text(reaction,modifier=Modifier.align(Alignment.TopEnd).padding(12.dp),style=MaterialTheme.typography.headlineMedium)
                 }
                 Text(if(host)"Host · $connected/3 connected viewers" else "${active.hostName} · ${active.viewerCount}/3 viewers",color=Color(0xFFB3C7D4))
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -85,7 +93,15 @@ fun LiveStreamScreen(
                     }
                     Button(onClick=onExit,colors=ButtonDefaults.buttonColors(containerColor=Color(0xFFC43C4B),contentColor=Color.White)){Text(if(host)"End live" else "Leave")}
                 }
-                Text("Live chat",fontWeight=FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Text("Live chat",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                    TextButton(onClick={repo.sendStreamReaction(sid,"❤️")},enabled=!busy){Text("❤️")}
+                    TextButton(onClick={
+                        val clipboard=context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Newton's Lobby live stage","newtonslobby://campus/live/$sid"))
+                        android.widget.Toast.makeText(context,"App invitation copied",android.widget.Toast.LENGTH_SHORT).show()
+                    }){Text("Copy invite")}
+                }
                 LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     items(messages,key={it.id}) { message -> Text("${message.senderName}: ${message.messageText}") }
                 }

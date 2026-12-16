@@ -111,6 +111,7 @@ class LiveStreamActivity : ComponentActivity() {
     private fun startHost(title:String,desc:String) {
         val epoch = ++generation
         startingUid = userId
+        val hostUid = startingUid
         hosting.value = true
         status.value = "Starting camera…"
         try {
@@ -125,7 +126,7 @@ class LiveStreamActivity : ComponentActivity() {
                 status.value = "Publishing broadcast…"
                 repo.publishLiveStream(title,desc,false) { ok,id ->
                     if (epoch != generation || destroyed) {
-                        if (ok && id != null && userId == startingUid) repo.endLiveStream(id)
+                        if (ok && id != null && userId == hostUid) repo.endLiveStream(id)
                         return@publishLiveStream
                     }
                     if (!ok || id == null) { stop("Could not publish broadcast."); return@publishLiveStream }
@@ -145,6 +146,7 @@ class LiveStreamActivity : ComponentActivity() {
         if (!LiveStreamRepository.fresh(stream.heartbeat) || stream.viewerCount >= MAX_VIEWERS) { status.value = "Stream is full or offline."; return }
         val epoch = ++generation
         startingUid = userId
+        val viewerUid = startingUid
         hosting.value = false
         busy.value = true
         active.value = stream
@@ -160,7 +162,7 @@ class LiveStreamActivity : ComponentActivity() {
             db.runTransaction { tx ->
                 val old = tx.get(doc)
                 if (old.exists() && old.getString("state") != "closed") return@runTransaction false
-                tx.set(doc,mapOf("viewerUid" to startingUid,"attempt" to attempt,"state" to "requested","createdAt" to FieldValue.serverTimestamp()))
+                tx.set(doc,mapOf("viewerUid" to viewerUid,"attempt" to attempt,"state" to "requested","createdAt" to FieldValue.serverTimestamp()))
                 true
             }.addOnCompleteListener(this) { task ->
                 if (epoch != generation) {
@@ -195,7 +197,13 @@ class LiveStreamActivity : ComponentActivity() {
                 if (snap == null || snap.metadata.isFromCache) return@addSnapshotListener
                 for (doc in snap.documents) {
                     val attempt = doc.getString("attempt") ?: continue
-                    if (peers.containsKey(doc.id)) continue
+                    val previous = peers[doc.id]
+                    if (previous?.attempt == attempt) continue
+                    if (previous != null) {
+                        peers.remove(doc.id)
+                        previous.close()
+                        updateCount()
+                    }
                     if (peers.size >= MAX_VIEWERS) { closeRecord(doc.reference,attempt); continue }
                     val link = Link(doc.reference,attempt,true,epoch)
                     peers[doc.id] = link
@@ -219,10 +227,11 @@ class LiveStreamActivity : ComponentActivity() {
     }
     private fun drop(link:Link) {
         if (peers[link.doc.id] !== link) return
+        if (!hosting.value) { stop("Viewer connection ended."); return }
         peers.remove(link.doc.id)
         link.close()
         closeRecord(link.doc,link.attempt)
-        if (hosting.value) updateCount() else stop("Viewer connection ended.")
+        updateCount()
     }
     private inner class Link(val doc:DocumentReference,val attempt:String,val host:Boolean,val epoch:Int) {
         var pc:PeerConnection? = null
@@ -326,6 +335,7 @@ class LiveStreamActivity : ComponentActivity() {
             candidates.add(mapOf("senderUid" to startingUid,"mid" to c.sdpMid,"index" to c.sdpMLineIndex,"candidate" to c.sdp))
         }
         fun close() {
+            if (closed) return
             closed=true;signal?.remove();ice?.remove()
             if(!host) track.value=null
             pc?.let { media.value?.closePeer(it) };pc=null
