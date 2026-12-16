@@ -75,5 +75,5 @@ test('project image reads follow membership and failed uploads can be removed by
   await setMembers(['alice']);
   await assertFails(getBytes(other));
   await assertSucceeds(deleteObject(own));
-  await assertFails(getBytes(own));
+  await assert.rejects(getBytes(own), {code:'storage/object-not-found'});
 });
