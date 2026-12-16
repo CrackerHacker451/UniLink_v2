@@ -13,6 +13,13 @@ import coil.memory.MemoryCache
 import coil.request.CachePolicy
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.NotificationHelper
+import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.activities.SplashActivity
+import com.example.unilink.activities.MainActivity
+import com.example.unilink.activities.LoginActivity
+import com.example.unilink.activities.SignupActivity
+import com.example.unilink.activities.ProfileSetupActivity
+import android.content.Intent
 import com.example.unilink.utils.WinterSnowOverlay
 import com.google.android.gms.ads.MobileAds
 import com.google.firebase.FirebaseApp
@@ -64,6 +71,7 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
         // 1. Initialize Firebase first before any Firebase service calls
         try {
             FirebaseApp.initializeApp(this)
+            auth.addAuthStateListener { state -> ThemeUtils.lockSession.observe(state.currentUser?.uid) }
         } catch (e: Exception) {
             android.util.Log.e("UniLinkApp", "Firebase init failed: ${e.message}")
         }
@@ -75,15 +83,6 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
                           else PlayIntegrityAppCheckProviderFactory.getInstance()
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
 
-            if (debuggable) {
-                FirebaseAppCheck.getInstance().getAppCheckToken(false)
-                    .addOnSuccessListener { token ->
-                        android.util.Log.d("UniLinkAppCheckDebug", "App Check Debug Token: ${token.token}")
-                    }
-                    .addOnFailureListener { e ->
-                        android.util.Log.e("UniLinkAppCheckDebug", "App Check Token error: ${e.message}")
-                    }
-            }
         } catch (e: Exception) {
             android.util.Log.e("UniLinkApp", "App Check init error: ${e.message}")
         }
@@ -121,6 +120,17 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
     }
 
     override fun onActivityStarted(activity: Activity) {
+        // Restored secondary screens must pass the same gate as the launcher.
+        if (activity.javaClass.name.startsWith("com.example.unilink.activities.") &&
+            activity !is SplashActivity && activity !is MainActivity && activity !is LoginActivity &&
+            activity !is SignupActivity && activity !is ProfileSetupActivity &&
+            ThemeUtils.isAppLockEnabled(activity) && !ThemeUtils.isBiometricSessionPassed()) {
+            activity.window.decorView.visibility = android.view.View.INVISIBLE
+            activity.startActivity(Intent(activity, SplashActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            })
+            activity.finish()
+        }
         if (activeActivityCount == 0) {
             startOnlinePresence()
         }
