@@ -26,8 +26,6 @@
         android:name=".UniLinkApp"
         android:allowBackup="false"
         android:extractNativeLibs="false"
-        android:debuggable="false"
-        tools:replace="android:debuggable"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

@@ -9,6 +9,15 @@ APP = ElementTree.parse(MAIN / 'AndroidManifest.xml').find('application')
 
 
 class AndroidPolicy(unittest.TestCase):
+    def test_debug_mode_comes_from_build_type(self):
+        self.assertIsNone(APP.get(ANDROID + 'debuggable'))
+
+    def test_night_colors_have_defaults(self):
+        def colors(folder):
+            return {node.get('name') for path in (MAIN / 'res' / folder).glob('*.xml')
+                    for node in ElementTree.parse(path).findall('color')}
+        self.assertFalse(colors('values-night') - colors('values'))
+
     def test_private_state_stays_local(self):
         self.assertEqual(APP.get(ANDROID + 'allowBackup'), 'false')
         for key, name, sections in [
