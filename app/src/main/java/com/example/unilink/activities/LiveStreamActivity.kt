@@ -1,356 +1,360 @@
 package com.example.unilink.activities
 
 import android.Manifest
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
 import android.os.Bundle
-import android.util.Log
-import android.widget.Toast
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.ContextCompat
 import com.example.unilink.repository.CampusLiveStream
+import com.example.unilink.repository.LiveStreamRepository
+import com.example.unilink.repository.LiveStreamRepository.Companion.MAX_VIEWERS
 import com.example.unilink.ui.LiveStreamScreen
-import com.example.unilink.utils.ThemeUtils
-import com.example.unilink.webrtc.WebRtcClient
+import com.example.unilink.webrtc.StageMedia
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
-import org.webrtc.DataChannel
-import org.webrtc.IceCandidate
-import org.webrtc.MediaStream
-import org.webrtc.PeerConnection
-import org.webrtc.RtpTransceiver
-import org.webrtc.SdpObserver
-import org.webrtc.SessionDescription
-import org.webrtc.VideoTrack
+import com.google.firebase.firestore.*
+import org.webrtc.*
+import java.util.UUID
 
 class LiveStreamActivity : ComponentActivity() {
-
-    private val webRtcClientState = mutableStateOf<WebRtcClient?>(null)
-    private val remoteVideoTrackState = mutableStateOf<VideoTrack?>(null)
     private val db = FirebaseFirestore.getInstance()
+    private val repo = LiveStreamRepository()
     private val auth = FirebaseAuth.getInstance()
+    private val main = Handler(Looper.getMainLooper())
+    private val media = mutableStateOf<StageMedia?>(null)
+    private val track = mutableStateOf<VideoTrack?>(null)
+    private val active = mutableStateOf<CampusLiveStream?>(null)
+    private val directory = mutableStateOf<List<CampusLiveStream>>(emptyList())
+    private val status = mutableStateOf("Finding campus streams…")
+    private val busy = mutableStateOf(false)
+    private val hosting = mutableStateOf(false)
+    private val muted = mutableStateOf(false)
+    private val mirror = mutableStateOf(false)
+    private val connectedCount = mutableStateOf(0)
+    private var streamListener: ListenerRegistration? = null
+    private var sessionListener: ListenerRegistration? = null
+    private var directoryListener: ListenerRegistration? = null
+    private val peers = mutableMapOf<String, Link>()
+    private var generation = 0
+    private var request: Pair<String,String>? = null
+    private var destroyed = false
+    private var startingUid = ""
+    private val userId get() = auth.currentUser?.uid.orEmpty()
+    private val streamRef get() = active.value?.let { db.collection("live_streams").document(it.streamId) }
 
-    private var channelId = "1159_midnight_mic"
-    private var isHost = false
-    private var isRemoteSdpSet = false
-    private val pendingIceCandidates = mutableListOf<IceCandidate>()
-
-    private var remoteSdpListener: com.google.firebase.firestore.ListenerRegistration? = null
-    private var iceCandidatesListener: com.google.firebase.firestore.ListenerRegistration? = null
-
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val cameraGranted = permissions[Manifest.permission.CAMERA] == true
-        val audioGranted = permissions[Manifest.permission.RECORD_AUDIO] == true
-        if (cameraGranted && audioGranted) {
-            initWebRtc()
-        } else {
-            Toast.makeText(this, "Camera and Microphone permissions are required for live streaming", Toast.LENGTH_LONG).show()
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val pending = request
+        request = null
+        if (pending != null && granted() && !isFinishing) startHost(pending.first,pending.second)
+        else { busy.value = false; status.value = "Camera and microphone permission is required to broadcast." }
+    }
+    private fun granted() = listOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)
+        .all { ContextCompat.checkSelfPermission(this,it) == PackageManager.PERMISSION_GRANTED }
+    private fun launchHost(title:String,desc:String) {
+        if (busy.value || active.value != null || userId.isBlank()) return
+        busy.value = true
+        if (granted()) startHost(title,desc)
+        else { request = title to desc; permission.launch(arrayOf(Manifest.permission.CAMERA,Manifest.permission.RECORD_AUDIO)) }
+    }
+    private val clock = object : Runnable {
+        override fun run() {
+            if (destroyed) return
+            directory.value = directory.value.filter { LiveStreamRepository.fresh(it.heartbeat) }
+            val stream = active.value
+            if (stream != null) {
+                if (userId != startingUid) stop("Account changed.")
+                else if (!hosting.value && !LiveStreamRepository.fresh(stream.heartbeat)) stop("Host is no longer online.")
+            }
+            main.postDelayed(this, 5_000)
         }
     }
-
-    private val sdpObserver = object : SdpObserver {
-        override fun onCreateSuccess(sdp: SessionDescription) {
-            webRtcClientState.value?.setLocalDescription(sdp, this)
-            val data = if (isHost) {
-                mapOf(
-                    "offer" to mapOf(
-                        "type" to sdp.type.canonicalForm(),
-                        "description" to sdp.description
-                    ),
-                    "hostId" to auth.currentUser?.uid,
-                    "status" to "live"
-                )
-            } else {
-                mapOf(
-                    "answer" to mapOf(
-                        "type" to sdp.type.canonicalForm(),
-                        "description" to sdp.description
-                    ),
-                    "watcherId" to auth.currentUser?.uid,
-                    "status" to "live"
-                )
-            }
-            db.collection("calls").document(channelId).set(data, SetOptions.merge())
-        }
-
-        override fun onSetSuccess() {
-            Log.d("LiveStream", "SDP Set Success")
-            runOnUiThread {
-                if (isRemoteSdpSet && pendingIceCandidates.isNotEmpty()) {
-                    pendingIceCandidates.forEach { webRtcClientState.value?.addIceCandidate(it) }
-                    pendingIceCandidates.clear()
-                }
-            }
-        }
-
-        override fun onCreateFailure(s: String?) {
-            Log.e("LiveStream", "SDP Create Failure: $s")
-        }
-
-        override fun onSetFailure(s: String?) {
-            Log.e("LiveStream", "SDP Set Failure: $s")
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            if (!hosting.value || active.value == null) return
+            val epoch = generation
+            streamRef?.update("heartbeatAt",FieldValue.serverTimestamp(),"viewerCount",connectedCount.value)
+                ?.addOnFailureListener { if (epoch == generation) stop("Broadcast connection lost.") }
+            main.postDelayed(this,20_000)
         }
     }
-
-    private val peerConnectionObserver = object : PeerConnection.Observer {
-        override fun onIceCandidate(candidate: IceCandidate) {
-            val myUid = auth.currentUser?.uid ?: return
-            val candidateData = hashMapOf(
-                "sdpMid" to candidate.sdpMid,
-                "sdpMLineIndex" to candidate.sdpMLineIndex,
-                "candidate" to candidate.sdp,
-                "senderId" to myUid
-            )
-            db.collection("calls").document(channelId).collection("candidates").add(candidateData)
-        }
-
-        override fun onTrack(transceiver: RtpTransceiver?) {
-            super.onTrack(transceiver)
-            val track = transceiver?.receiver?.track()
-            if (track is VideoTrack) {
-                runOnUiThread {
-                    remoteVideoTrackState.value = track
-                }
-            }
-        }
-
-        override fun onAddStream(stream: MediaStream) {
-            if (stream.videoTracks.isNotEmpty()) {
-                runOnUiThread {
-                    remoteVideoTrackState.value = stream.videoTracks[0]
-                }
-            }
-        }
-
-        override fun onIceCandidatesRemoved(p0: Array<out IceCandidate>?) {}
-        override fun onSignalingChange(p0: PeerConnection.SignalingState?) {}
-        override fun onIceConnectionChange(p0: PeerConnection.IceConnectionState?) {}
-        override fun onIceConnectionReceivingChange(p0: Boolean) {}
-        override fun onIceGatheringChange(p0: PeerConnection.IceGatheringState?) {}
-        override fun onRemoveStream(p0: MediaStream?) {}
-        override fun onDataChannel(p0: DataChannel?) {}
-        override fun onRenegotiationNeeded() {}
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
-        try { ThemeUtils.applyTheme(this) } catch (_: Exception) {}
         super.onCreate(savedInstanceState)
-
-        setupAudioManager()
-
-        val streamTitle = intent.getStringExtra("streamTitle") ?: "Campus Broadcast 🎙️"
-        val broadcasterName = intent.getStringExtra("broadcasterName") ?: "Campus Host"
-        val channelIdExtra = intent.getStringExtra("channelId")
-        channelId = channelIdExtra ?: ""
-        isHost = intent.getBooleanExtra("isHost", false)
-
-        val initialStream = if (!channelIdExtra.isNullOrEmpty() && !isHost) {
-            CampusLiveStream(
-                streamId = channelIdExtra,
-                title = streamTitle,
-                hostName = broadcasterName,
-                isLive = true
-            )
-        } else null
-
-        if (!isHost && !channelIdExtra.isNullOrEmpty()) {
-            initWebRtc()
-        }
-
-        val autoOpen = intent.getBooleanExtra("autoOpenCreate", false)
-
+        if (userId.isBlank()) { finish(); return }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            LiveStreamScreen(
-                streamTitle = streamTitle,
-                broadcasterName = broadcasterName,
-                webRtcClient = webRtcClientState.value,
-                remoteVideoTrack = remoteVideoTrackState.value,
-                isHost = isHost,
-                initialStream = initialStream,
-                initialShowCreateDialog = autoOpen,
-                onNavigateBack = { finish() },
-                onStartBroadcasting = { title, desc, isPrivate, newStreamId ->
-                    isHost = true
-                    channelId = newStreamId
-                    if (checkPermissions()) {
-                        initWebRtc()
-                    } else {
-                        permissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.CAMERA,
-                                Manifest.permission.RECORD_AUDIO,
-                            )
-                        )
-                    }
-                },
-                onLocalVideoReady = {
-                    if (isHost) {
-                        webRtcClientState.value?.createOffer(sdpObserver)
-                    }
-                },
-                onJoinStream = { stream ->
-                    cleanupWebRtc()
-                    channelId = stream.streamId
-                    isHost = false
-                    initWebRtc()
-                },
-                onWatchReplays = {
-                    startActivity(Intent(this@LiveStreamActivity, VaultActivity::class.java))
-                },
-                onEndStream = {
-                    cleanupWebRtc()
-                    if (!channelIdExtra.isNullOrEmpty()) {
-                        finish()
-                    }
-                },
-            )
+            LiveStreamScreen(directory.value,active.value,hosting.value,busy.value,status.value,media.value,track.value,
+                muted.value,mirror.value,connectedCount.value,
+                initialCreate = intent.getBooleanExtra("autoOpenCreate",false),
+                onStart = ::launchHost,onJoin = ::join,onExit = { stop("Stream closed.") },
+                onBack = { finish() },onMute = { muted.value = !muted.value; media.value?.mute(muted.value) },
+                onSwitch = { media.value?.switchCamera { mirror.value = it } })
         }
-    }
-
-    private fun setupAudioManager() {
-        try {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-            audioManager.isMicrophoneMute = false
-            audioManager.isSpeakerphoneOn = true
-        } catch (e: Exception) {
-            Log.e("LiveStream", "Error setting audio manager", e)
-        }
-    }
-
-    private fun resetAudioManager() {
-        try {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audioManager.mode = AudioManager.MODE_NORMAL
-            audioManager.isSpeakerphoneOn = false
-        } catch (_: Exception) {}
-    }
-
-    private fun initWebRtc() {
-        try {
-            if (webRtcClientState.value == null) {
-                val client = WebRtcClient(this, peerConnectionObserver)
-                val iceServers = listOf(
-                    PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-                    PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-                    PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
-                    PeerConnection.IceServer.builder("turn:openrelay.metered.ca:80")
-                        .setUsername("openrelayproject")
-                        .setPassword("openrelayproject")
-                        .createIceServer(),
-                    PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443")
-                        .setUsername("openrelayproject")
-                        .setPassword("openrelayproject")
-                        .createIceServer()
-                )
-                client.createPeerConnection(iceServers)
-                webRtcClientState.value = client
-
-                listenForRemoteSdp()
-                listenForIceCandidates()
-            }
-        } catch (e: Exception) {
-            Log.e("LiveStreamActivity", "Error initializing WebRTC", e)
-        }
-    }
-
-    private fun listenForRemoteSdp() {
-        if (channelId.isEmpty()) return
-        remoteSdpListener?.remove()
-        remoteSdpListener = db.collection("calls").document(channelId).addSnapshotListener { snapshot, e ->
-            if (isFinishing || isDestroyed) return@addSnapshotListener
-            if (e != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
-
-            if (isRemoteSdpSet) return@addSnapshotListener
-
-            if (isHost) {
-                val answer = snapshot.get("answer") as? Map<String, Any>
-                if (answer != null) {
-                    val description = answer["description"] as? String ?: return@addSnapshotListener
-                    val sdp = SessionDescription(SessionDescription.Type.ANSWER, description)
-                    webRtcClientState.value?.setRemoteDescription(sdp, sdpObserver)
-                    isRemoteSdpSet = true
-                }
-            } else {
-                val offer = snapshot.get("offer") as? Map<String, Any>
-                if (offer != null) {
-                    val description = offer["description"] as? String ?: return@addSnapshotListener
-                    val sdp = SessionDescription(SessionDescription.Type.OFFER, description)
-                    webRtcClientState.value?.setRemoteDescription(sdp, sdpObserver)
-                    webRtcClientState.value?.createAnswer(sdpObserver)
-                    isRemoteSdpSet = true
-                }
+        directoryListener = repo.observeDirectory({ list ->
+            directory.value = list.filter { LiveStreamRepository.fresh(it.heartbeat) }
+            if (active.value == null && !busy.value) status.value = "Campus live broadcasts"
+        }, { if (active.value == null) status.value = "Could not load live broadcasts." })
+        main.post(clock)
+        intent.getStringExtra("channelId")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) }?.let { id ->
+            busy.value = true
+            db.collection("live_streams").document(id).get(Source.SERVER).addOnCompleteListener(this) { task ->
+                busy.value = false
+                val stream = if(task.isSuccessful) task.result?.let { LiveStreamRepository.parse(it) } else null
+                if (stream != null) join(stream) else status.value = "Broadcast unavailable."
             }
         }
     }
-
-    private fun listenForIceCandidates() {
-        if (channelId.isEmpty()) return
-        val myUid = auth.currentUser?.uid ?: ""
-        iceCandidatesListener?.remove()
-
-        iceCandidatesListener = db.collection("calls").document(channelId)
-            .collection("candidates").addSnapshotListener { snapshot, e ->
-                if (isFinishing || isDestroyed) return@addSnapshotListener
-                if (e != null || snapshot == null) return@addSnapshotListener
-
-                snapshot.documentChanges.forEach { change ->
-                    if (change.type == com.google.firebase.firestore.DocumentChange.Type.ADDED) {
-                        val data = change.document.data
-                        val senderId = data["senderId"] as? String
-                        if (senderId != myUid) {
-                            try {
-                                val candidate = IceCandidate(
-                                    data["sdpMid"] as String,
-                                    (data["sdpMLineIndex"] as Long).toInt(),
-                                    data["candidate"] as String
-                                )
-                                if (isRemoteSdpSet) {
-                                    webRtcClientState.value?.addIceCandidate(candidate)
-                                } else {
-                                    pendingIceCandidates.add(candidate)
-                                }
-                            } catch (e: Exception) {
-                                Log.e("LiveStream", "Error adding ICE candidate", e)
+    private fun startHost(title:String,desc:String) {
+        val epoch = ++generation
+        startingUid = userId
+        hosting.value = true
+        status.value = "Starting camera…"
+        try {
+            val engine = StageMedia(this)
+            media.value = engine
+            main.postDelayed({ if (epoch == generation && busy.value) stop("Camera or publishing timed out.") },30_000)
+            engine.capture { ready ->
+                if (epoch != generation) return@capture
+                if (!ready) { stop("Camera could not start."); return@capture }
+                track.value = engine.video
+                mirror.value = true
+                status.value = "Publishing broadcast…"
+                repo.publishLiveStream(title,desc,false) { ok,id ->
+                    if (epoch != generation || destroyed) {
+                        if (ok && id != null && userId == startingUid) repo.endLiveStream(id)
+                        return@publishLiveStream
+                    }
+                    if (!ok || id == null) { stop("Could not publish broadcast."); return@publishLiveStream }
+                    active.value = CampusLiveStream(streamId=id,title=title,description=desc,hostUid=startingUid,
+                        hostName=auth.currentUser?.displayName ?: "Campus host",heartbeat=System.currentTimeMillis())
+                    busy.value = false
+                    status.value = "Live · waiting for viewers"
+                    observeStream()
+                    listenHost()
+                    main.post(heartbeat)
+                }
+            }
+        } catch (_: Exception) { stop("Could not initialize media.") }
+    }
+    private fun join(stream:CampusLiveStream) {
+        if (busy.value || active.value != null || stream.hostUid == userId || userId.isBlank()) return
+        if (!LiveStreamRepository.fresh(stream.heartbeat) || stream.viewerCount >= MAX_VIEWERS) { status.value = "Stream is full or offline."; return }
+        val epoch = ++generation
+        startingUid = userId
+        hosting.value = false
+        busy.value = true
+        active.value = stream
+        status.value = "Requesting a viewer seat…"
+        try {
+            media.value = StageMedia(this)
+            val doc = checkNotNull(streamRef).collection("sessions").document(startingUid)
+            val attempt = UUID.randomUUID().toString()
+            val link = Link(doc,attempt,false,epoch)
+            peers[startingUid] = link
+            observeStream()
+            // Start a fresh attempt only if a previous session is closed.
+            db.runTransaction { tx ->
+                val old = tx.get(doc)
+                if (old.exists() && old.getString("state") != "closed") return@runTransaction false
+                tx.set(doc,mapOf("viewerUid" to startingUid,"attempt" to attempt,"state" to "requested","createdAt" to FieldValue.serverTimestamp()))
+                true
+            }.addOnCompleteListener(this) { task ->
+                if (epoch != generation) {
+                    if (task.isSuccessful && task.result == true) closeRecord(doc,attempt)
+                    return@addOnCompleteListener
+                }
+                if (!task.isSuccessful || task.result != true) stop("Could not join; an existing session may still be open.")
+                else {
+                    link.open()
+                    main.postDelayed({ if (epoch == generation && !link.connected) stop("Host did not connect. Try again.") },45_000)
+                }
+            }
+        } catch (_: Exception) { stop("Could not join broadcast.") }
+    }
+    private fun observeStream() {
+        val epoch = generation
+        streamListener = streamRef?.addSnapshotListener { snap,error ->
+            if (epoch != generation) return@addSnapshotListener
+            if (error != null) { stop("Broadcast unavailable."); return@addSnapshotListener }
+            if (snap == null || snap.metadata.isFromCache) return@addSnapshotListener
+            val latest = LiveStreamRepository.parse(snap)
+            if (latest == null || latest.hostUid != active.value?.hostUid) stop("Broadcast ended.")
+            else active.value = latest
+        }
+    }
+    private fun listenHost() {
+        val epoch = generation
+        sessionListener = streamRef?.collection("sessions")?.whereEqualTo("state","requested")?.limit(20)
+            ?.addSnapshotListener { snap,error ->
+                if (epoch != generation) return@addSnapshotListener
+                if (error != null) { stop("Viewer signaling unavailable."); return@addSnapshotListener }
+                if (snap == null || snap.metadata.isFromCache) return@addSnapshotListener
+                for (doc in snap.documents) {
+                    val attempt = doc.getString("attempt") ?: continue
+                    if (peers.containsKey(doc.id)) continue
+                    if (peers.size >= MAX_VIEWERS) { closeRecord(doc.reference,attempt); continue }
+                    val link = Link(doc.reference,attempt,true,epoch)
+                    peers[doc.id] = link
+                    link.open()
+                    main.postDelayed({ if (epoch == generation && !link.connected && peers[doc.id] === link) drop(link) },45_000)
+                }
+            }
+    }
+    private fun closeRecord(doc:DocumentReference,attempt:String) {
+        db.runTransaction { tx ->
+            val snap = tx.get(doc)
+            if (snap.getString("attempt") == attempt && snap.getString("state") != "closed")
+                tx.update(doc,"state","closed")
+            null
+        }
+    }
+    private fun updateCount() {
+        connectedCount.value = peers.values.count { it.connected }
+        if (hosting.value) streamRef?.update("viewerCount",connectedCount.value)
+        if (hosting.value) status.value = if (connectedCount.value == 0) "Live · waiting for viewers" else "Live · ${connectedCount.value} connected"
+    }
+    private fun drop(link:Link) {
+        if (peers[link.doc.id] !== link) return
+        peers.remove(link.doc.id)
+        link.close()
+        closeRecord(link.doc,link.attempt)
+        if (hosting.value) updateCount() else stop("Viewer connection ended.")
+    }
+    private inner class Link(val doc:DocumentReference,val attempt:String,val host:Boolean,val epoch:Int) {
+        var pc:PeerConnection? = null
+        var connected = false
+        private var closed = false
+        private var localReady = false
+        private var remoteReady = false
+        private var remotePending = false
+        private val incoming = mutableListOf<IceCandidate>()
+        private val outgoing = mutableListOf<IceCandidate>()
+        private var signal:ListenerRegistration? = null
+        private var ice:ListenerRegistration? = null
+        private val candidates get() = doc.collection("attempts").document(attempt).collection("candidates")
+        private fun valid() = !closed && epoch == generation && peers[doc.id] === this
+        private fun ui(block:()->Unit) { main.post { if(valid()) block() } }
+        fun open() {
+            try {
+                val engine = checkNotNull(media.value)
+                pc = engine.peer(host,object:PeerConnection.Observer {
+                    override fun onIceCandidate(c:IceCandidate) = ui {
+                        if (localReady) send(c) else if (outgoing.size < 128) outgoing.add(c)
+                    }
+                    override fun onTrack(t:RtpTransceiver?) { if (!host) receive(t?.receiver?.track()) }
+                    override fun onAddStream(s:MediaStream) { if(!host) { s.videoTracks.firstOrNull()?.let(::receive);s.audioTracks.firstOrNull()?.let(::receive) } }
+                    override fun onIceConnectionChange(s:PeerConnection.IceConnectionState?) = ui {
+                        when(s) {
+                            PeerConnection.IceConnectionState.CONNECTED,PeerConnection.IceConnectionState.COMPLETED -> {
+                                connected = true
+                                if(host) updateCount() else { busy.value=false;status.value="Watching live" }
                             }
+                            PeerConnection.IceConnectionState.DISCONNECTED -> {
+                                connected=false
+                                if(host) updateCount() else status.value="Reconnecting…"
+                                main.postDelayed({ if(valid() && !connected) drop(this@Link) },20_000)
+                            }
+                            PeerConnection.IceConnectionState.FAILED,PeerConnection.IceConnectionState.CLOSED -> drop(this@Link)
+                            else -> Unit
                         }
                     }
-                }
-            }
-    }
-
-    private fun checkPermissions(): Boolean {
-        return (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) &&
-               (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-    }
-
-    private fun cleanupWebRtc() {
-        remoteSdpListener?.remove()
-        remoteSdpListener = null
-        iceCandidatesListener?.remove()
-        iceCandidatesListener = null
-        isRemoteSdpSet = false
-        pendingIceCandidates.clear()
-        remoteVideoTrackState.value = null
-        try {
-            webRtcClientState.value?.close()
-        } catch (e: Exception) {
-            Log.e("LiveStreamActivity", "Error closing WebRtcClient", e)
+                    override fun onIceCandidatesRemoved(p0:Array<out IceCandidate>?) {}
+                    override fun onSignalingChange(p0:PeerConnection.SignalingState?) {}
+                    override fun onIceConnectionReceivingChange(p0:Boolean) {}
+                    override fun onIceGatheringChange(p0:PeerConnection.IceGatheringState?) {}
+                    override fun onRemoveStream(p0:MediaStream?) {}
+                    override fun onDataChannel(p0:DataChannel?) {}
+                    override fun onRenegotiationNeeded() {}
+                })
+                signal = doc.addSnapshotListener { snap,error -> ui {
+                    if(error != null) { drop(this);return@ui }
+                    if(snap == null || snap.metadata.isFromCache) return@ui
+                    if(snap.getString("attempt") != attempt || snap.getString("state") == "closed") { drop(this);return@ui }
+                    if(remoteReady || remotePending) return@ui
+                    val field = if(host) "answer" else "offer"
+                    val sdp = snap.getString(field) ?: return@ui
+                    remotePending=true
+                    pc?.setRemoteDescription(sdpObserver(onSet = {
+                        remoteReady=true;remotePending=false
+                        incoming.forEach { pc?.addIceCandidate(it) };incoming.clear()
+                        if(!host) pc?.createAnswer(createObserver(),MediaConstraints())
+                    }),SessionDescription(if(host) SessionDescription.Type.ANSWER else SessionDescription.Type.OFFER,sdp))
+                }}
+                ice = candidates.addSnapshotListener { snap,error -> ui {
+                    if(error != null || snap == null) return@ui
+                    snap.documentChanges.filter { it.type == DocumentChange.Type.ADDED }.forEach { change ->
+                        val d=change.document
+                        val expected=if(host) doc.id else active.value?.hostUid
+                        if(d.getString("senderUid") != expected) return@forEach
+                        val candidate=d.getString("candidate") ?: return@forEach
+                        val index=d.getLong("index")?.toInt() ?: return@forEach
+                        val c=IceCandidate(d.getString("mid"),index,candidate)
+                        if(remoteReady) pc?.addIceCandidate(c) else if(incoming.size<128) incoming.add(c)
+                    }
+                }}
+                if(host) pc?.createOffer(createObserver(),MediaConstraints())
+            } catch (_:Exception) { drop(this) }
         }
-        webRtcClientState.value = null
+        private fun receive(t:MediaStreamTrack?) = ui {
+            if(t is VideoTrack) track.value=t
+            if(t is AudioTrack) t.setEnabled(true)
+        }
+        private fun sdpObserver(onSet:()->Unit = {},onCreate:(SessionDescription)->Unit = {}):SdpObserver = object:SdpObserver {
+            override fun onCreateSuccess(s:SessionDescription) = ui { onCreate(s) }
+            override fun onSetSuccess() = ui(onSet)
+            override fun onCreateFailure(p0:String?) = ui { drop(this@Link) }
+            override fun onSetFailure(p0:String?) = ui { drop(this@Link) }
+        }
+        private fun createObserver() = sdpObserver(onCreate={ s ->
+            pc?.setLocalDescription(sdpObserver(onSet={
+                db.runTransaction { tx ->
+                    val snapshot=tx.get(doc)
+                    if(snapshot.getString("attempt")!=attempt || snapshot.getString("state")!=(if(host)"requested" else "offered")) return@runTransaction false
+                    tx.update(doc,mapOf((if(host)"offer" else "answer") to s.description,"state" to (if(host)"offered" else "answered")))
+                    true
+                }.addOnCompleteListener { result -> ui {
+                    if(!result.isSuccessful || result.result!=true) drop(this)
+                    else { localReady=true;outgoing.forEach(::send);outgoing.clear() }
+                }}
+            }),s)
+        })
+        private fun send(c:IceCandidate) {
+            candidates.add(mapOf("senderUid" to startingUid,"mid" to c.sdpMid,"index" to c.sdpMLineIndex,"candidate" to c.sdp))
+        }
+        fun close() {
+            closed=true;signal?.remove();ice?.remove()
+            if(!host) track.value=null
+            pc?.let { media.value?.closePeer(it) };pc=null
+        }
     }
-
+    private fun stop(message:String) {
+        generation++
+        request=null
+        main.removeCallbacks(heartbeat)
+        val stream=active.value
+        val wasHost=hosting.value
+        streamListener?.remove();streamListener=null
+        sessionListener?.remove();sessionListener=null
+        // Release render sinks before destroying their peer tracks.
+        track.value=null
+        media.value?.close()
+        peers.values.forEach { it.close();closeRecord(it.doc,it.attempt) }
+        peers.clear()
+        if(wasHost && stream!=null) repo.endLiveStream(stream.streamId)
+        media.value=null;active.value=null;hosting.value=false;busy.value=false;muted.value=false;connectedCount.value=0
+        status.value=message
+    }
+    override fun onStop() {
+        super.onStop()
+        if(media.value!=null) stop("Broadcast or viewing stopped in background.")
+    }
     override fun onDestroy() {
+        destroyed=true;directoryListener?.remove()
+        stop("Closed");main.removeCallbacksAndMessages(null)
         super.onDestroy()
-        resetAudioManager()
-        cleanupWebRtc()
     }
 }
