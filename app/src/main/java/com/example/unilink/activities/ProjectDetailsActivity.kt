@@ -32,15 +32,20 @@ class ProjectDetailsActivity : AppCompatActivity() {
     
     private var projectId: String? = null
     private var project: Project? = null
+    private var bannerVersion = 0
 
     private val pickBannerLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
             val id = projectId ?: return@let
             Toast.makeText(this, "Uploading banner...", Toast.LENGTH_SHORT).show()
             storageRepository.uploadTeamBanner(id, it) { url ->
+                if (isFinishing || isDestroyed) return@uploadTeamBanner
                 if (url != null) {
+                    bannerVersion++
                     binding.ivProjectBanner.load(url)
                     Toast.makeText(this, "Banner updated!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, R.string.team_banner_failed, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -152,21 +157,20 @@ class ProjectDetailsActivity : AppCompatActivity() {
     private fun loadProjectDetails() {
         val id = projectId ?: return
         
-        // Load Banner from Storage (Newton's Lobby Path)
-        val storageRef = com.google.firebase.storage.FirebaseStorage.getInstance().reference.child("teams/$id/banner/cover.jpg")
-        storageRef.downloadUrl.addOnSuccessListener { uri ->
-            if (!isFinishing && !isDestroyed) {
-                binding.ivProjectBanner.load(uri)
-            }
-        }.addOnFailureListener {
-            /* Ignore 404 when project has no custom cover.jpg */
-        }
-
+        val version = ++bannerVersion
         projectRepository.getProjectById(id) { foundProject ->
             if (isFinishing || isDestroyed) return@getProjectById
             if (foundProject != null) {
                 project = foundProject
                 updateUI(foundProject)
+                val viewer = auth.currentUser?.uid
+                if (viewer != null && viewer in foundProject.members) {
+                    storageRepository.teamBanner(id, foundProject.ownerId.orEmpty()) { url ->
+                        if (url != null && !isFinishing && !isDestroyed && version == bannerVersion) {
+                            binding.ivProjectBanner.load(url)
+                        }
+                    }
+                }
             } else {
                 Toast.makeText(this, "Project not found", Toast.LENGTH_SHORT).show()
                 finish()

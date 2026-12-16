@@ -153,4 +153,18 @@
     <color name="liquid_rose">#EC4899</color>
     <color name="liquid_amber">#F59E0B</color>
     <color name="ars_dark_accent">#06B6D4</color>
+
+    <!-- Default counterparts for values-night. -->
+    <color name="border_light">@color/theme_light_border</color>
+    <color name="accent_blue">#DBEAFE</color>
+    <color name="primary">@color/theme_light_accent</color>
+    <color name="primary_variant">@color/theme_light_accent_variant</color>
+    <color name="secondary">#BE185D</color>
+    <color name="secondary_variant">#9D174D</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="on_secondary">#FFFFFF</color>
+    <color name="on_surface">@color/theme_light_text_primary</color>
+    <color name="on_background">@color/theme_light_text_primary</color>
+    <color name="background">@color/theme_light_bg</color>
+    <color name="surface">@color/theme_light_card</color>
 </resources>

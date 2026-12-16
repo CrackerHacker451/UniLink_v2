@@ -11,6 +11,8 @@ import com.example.unilink.UniLinkApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
+import com.google.firebase.storage.StorageReference
+import com.google.firebase.storage.UploadTask
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -54,30 +56,43 @@ class StorageRepository {
         }
     }
 
+    private fun mime(context: Context, uri: Uri): String? = try {
+        context.contentResolver.getType(uri)
+    } catch (_: Exception) {
+        null // A document provider can disappear or revoke access after selection.
+    }
+
+    private fun upload(owner: String, ref: StorageReference, done: (String?) -> Unit, start: () -> UploadTask) {
+        if (uid() != owner) return done(null)
+        val task = try { start() } catch (_: Exception) { return done(null) }
+        task.addOnCompleteListener { result ->
+            if (!result.isSuccessful || uid() != owner) {
+                done(null)
+            } else {
+                ref.downloadUrl.addOnCompleteListener { url ->
+                    done(if (url.isSuccessful && uid() == owner) url.result.toString() else null)
+                }
+            }
+        }
+    }
+
     private fun image(path: String, uri: Uri, width: Int, height: Int, done: (String?) -> Unit) {
         val owner = uid() ?: return done(null)
         val ref = storage?.reference?.child(path) ?: return done(null)
         worker.execute {
             val bytes = try { compact(uri, width, height) } catch (e: Exception) {
-                Log.w("StorageRepository", "Image decode failed", e); null
+                Log.w("StorageRepository", "Image decode failed"); null
             } catch (_: OutOfMemoryError) { null }
             main.post {
                 if (bytes == null || uid() != owner) { done(null); return@post }
-                ref.putBytes(bytes, metadata("image/jpeg"))
-                    .addOnSuccessListener {
-                        ref.downloadUrl.addOnSuccessListener { done(it.toString()) }.addOnFailureListener { done(null) }
-                    }.addOnFailureListener { Log.w("StorageRepository", "Image upload failed", it); done(null) }
+                upload(owner, ref, done) { ref.putBytes(bytes, metadata("image/jpeg")) }
             }
         }
     }
 
-    private fun file(path: String, uri: Uri, type: String, done: (String?) -> Unit) {
-        if (uid() == null) return done(null)
+    private fun file(owner: String, path: String, uri: Uri, type: String, done: (String?) -> Unit) {
         val ref = storage?.reference?.child(path) ?: return done(null)
-        // Stream to Storage; server rules enforce object size and MIME policy.
-        ref.putFile(uri, metadata(type)).addOnSuccessListener {
-            ref.downloadUrl.addOnSuccessListener { done(it.toString()) }.addOnFailureListener { done(null) }
-        }.addOnFailureListener { Log.w("StorageRepository", "File upload failed", it); done(null) }
+        upload(owner, ref, done) { ref.putFile(uri, metadata(type)) }
     }
 
     fun copyUriToCacheFile(context: Context, uri: Uri): File? {
@@ -119,30 +134,43 @@ class StorageRepository {
     }
 
     fun uploadTeamAttachment(teamId: String, fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
+        if (teamId.isBlank() || '/' in teamId) return onComplete(null)
         val owner = uid() ?: return onComplete(null)
-        val type = UniLinkApp.instance.contentResolver.getType(fileUri) ?: return onComplete(null)
+        val type = mime(UniLinkApp.instance, fileUri) ?: return onComplete(null)
         val key = UUID.randomUUID().toString()
         if (type.startsWith("image/")) image("teams/$teamId/attachments/$owner/$key.jpg", fileUri, 1920, 1920, onComplete)
-        else if (type == "application/pdf") file("teams/$teamId/attachments/$owner/$key.pdf", fileUri, type, onComplete)
+        else if (type == "application/pdf") file(owner, "teams/$teamId/attachments/$owner/$key.pdf", fileUri, type, onComplete)
         else onComplete(null)
     }
 
     fun uploadVaultPdf(fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
         val owner = uid() ?: return onComplete(null)
-        if (UniLinkApp.instance.contentResolver.getType(fileUri) != "application/pdf") return onComplete(null)
-        file("vault_files/$owner/${UUID.randomUUID()}.pdf", fileUri, "application/pdf", onComplete)
+        if (mime(UniLinkApp.instance, fileUri) != "application/pdf") return onComplete(null)
+        file(owner, "vault_files/$owner/${UUID.randomUUID()}.pdf", fileUri, "application/pdf", onComplete)
+    }
+
+    private fun bannerPath(teamId: String, owner: String) = "teams/$teamId/banner/$owner/cover.jpg"
+
+    fun teamBanner(teamId: String, owner: String, done: (String?) -> Unit) {
+        val viewer = uid() ?: return done(null)
+        if (teamId.isBlank() || '/' in teamId || owner.isBlank() || '/' in owner) return done(null)
+        val ref = storage?.reference?.child(bannerPath(teamId, owner)) ?: return done(null)
+        ref.downloadUrl.addOnCompleteListener { result ->
+            done(if (result.isSuccessful && uid() == viewer) result.result.toString() else null)
+        }
     }
 
     fun uploadTeamBanner(teamId: String, imageUri: Uri, onComplete: (String?) -> Unit) {
+        if (teamId.isBlank() || '/' in teamId) return onComplete(null)
         val owner = uid() ?: return onComplete(null)
-        image("teams/$teamId/banner/$owner/cover.jpg", imageUri, 800, 500, onComplete)
+        image(bannerPath(teamId, owner), imageUri, 800, 500, onComplete)
     }
 
     fun uploadDareVideo(context: Context, videoUri: Uri, onResult: (String?) -> Unit) {
         val owner = uid() ?: return onResult(null)
-        val type = context.contentResolver.getType(videoUri) ?: return onResult(null)
+        val type = mime(context, videoUri) ?: return onResult(null)
         if (type !in setOf("video/mp4", "video/quicktime", "video/webm")) return onResult(null)
-        file("dare_media/$owner/${UUID.randomUUID()}", videoUri, type, onResult)
+        file(owner, "dare_media/$owner/${UUID.randomUUID()}", videoUri, type, onResult)
     }
 
     fun uploadDarePhoto(photoUri: Uri, onResult: (String) -> Unit) {
