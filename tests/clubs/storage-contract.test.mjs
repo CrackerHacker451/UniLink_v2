@@ -1,13 +1,13 @@
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, uploadBytes, getMetadata } from 'firebase/storage';
+import { ref, uploadBytes, getDownloadURL, getMetadata } from 'firebase/storage';
 import { doc, setDoc } from 'firebase/firestore';
 
 let env;
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId:'demo-unilink-storage-contract',
+    projectId:'demo-unilink-clubs',
     firestore:{rules:readFileSync(new URL('../../firestore.rules', import.meta.url),'utf8')},
     storage:{rules:readFileSync(new URL('../../storage.rules', import.meta.url),'utf8')}
   });
@@ -27,6 +27,8 @@ const jpg={contentType:'image/jpeg'};
 test('profile upload uses owner path; first-time owner can upload',async()=>{
   const a=bucket('alice',{}), b=bucket('bob');
   await assertSucceeds(uploadBytes(ref(a,'profile_images/alice/avatar.jpg'),bytes,jpg));
+  await assertSucceeds(getDownloadURL(ref(a,'profile_images/alice/avatar.jpg')));
+  await assertFails(getMetadata(ref(bucket('carol',{}),'profile_images/alice/avatar.jpg')));
   await assertFails(uploadBytes(ref(b,'profile_images/alice/avatar.jpg'),bytes,jpg));
 });
 

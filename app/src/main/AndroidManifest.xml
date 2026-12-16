@@ -24,7 +24,7 @@
 
     <application
         android:name=".UniLinkApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:extractNativeLibs="false"
         android:debuggable="false"
         tools:replace="android:debuggable"
@@ -143,11 +143,11 @@
 
         <activity
             android:name=".activities.HackathonsHubActivity"
-            android:exported="true" />
+            android:exported="false" />
 
         <activity
             android:name=".activities.TeamSquadsHubActivity"
-            android:exported="true" />
+            android:exported="false" />
 
     </application>
 

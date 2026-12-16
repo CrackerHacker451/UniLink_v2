@@ -1,3 +1,4 @@
+import { readJson } from '../../read-json.mjs';
 import admin from 'firebase-admin';
 import { signRequest } from '@worldcoin/idkit-core/signing';
 import { hashSignal } from '@worldcoin/idkit-core/hashing';
@@ -44,10 +45,9 @@ export function createHandler(getGate) {
   return async (req) => {
     const route = new URL(req.url).pathname.replace(/^\/api\//, '');
     if (!ROUTES.includes(route)) return json(404, { success: false, error: 'not_found' });
-    let body = {};
-    if (req.method === 'POST') {
-      try { body = await req.json(); } catch (_) { return json(400, { success: false, error: 'bad_json' }); }
-    }
+    if (req.method !== 'POST') return json(405, { success: false, error: 'method_not_allowed' });
+    const { body, status, code } = await readJson(req, route === 'verifyProof' ? 256 * 1024 : 4096);
+    if (status) return json(status, { success: false, error: code });
     let out = { code: 500, body: { success: false, error: 'server_error' } };
     const res = {
       status(c) { out = { code: c, body: null }; return res; },
@@ -55,8 +55,8 @@ export function createHandler(getGate) {
     };
     try {
       await getGate()[route]({ method: req.method, headers: Object.fromEntries(req.headers), body }, res);
-    } catch (e) {
-      console.error('gate error', route, e && e.message); // fail closed: never leak details, never succeed
+    } catch {
+      console.error('gate error', route); // fail closed: never leak details, never succeed
       return json(500, { success: false, error: 'server_error' });
     }
     return json(out.code, out.body);
