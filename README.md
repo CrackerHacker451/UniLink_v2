@@ -7,7 +7,7 @@
 [![World ID 4.0](https://img.shields.io/badge/World_ID_4.0-IDKit_Liveness_Verified-10B981?style=for-the-badge)](https://worldcoin.org)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
-**Newton's Lobby** (`com.Newtons_Lobby.myapp`) is an unrestricted, AI-native, privacy-preserving Campus Operating System built for modern university students. Powered by **World ID Agent Pass** (`https://auth.world.org/`), **World ID 4.0 Proportional Trust Engine**, **Arkiv Network DB-Chain** (`@arkiv-network/sdk`), **0G Private Computer** (verifiable zero-knowledge AI computer vision & inference), **Swarm Decentralized Storage**, and **WebRTC Full HD 1080p SpeedLink**, Newton's Lobby unifies academic collaboration, campus networking, barter trading, and real-time social connection into a single minimal dark glass interface.
+**Newton's Lobby** (`com.Newtons_Lobby.myapp`) is an unrestricted, AI-native, privacy-preserving Campus Operating System built for modern university students. Powered by **World ID Agent Pass** (`https://auth.world.org/`), **World ID 4.0 Proportional Trust Engine**, **Arkiv Network DB-Chain** (`@arkiv-network/sdk`), **0G Private Computer** (verifiable zero-knowledge AI computer vision & inference), and **WebRTC Full HD 1080p SpeedLink**, Newton's Lobby unifies academic collaboration, campus networking, barter trading, and real-time social connection into a single minimal dark glass interface.
 
 ---
 
@@ -65,7 +65,7 @@ Newton's Lobby is an existing project in **ETHGlobal's Continuity Batch**. The A
 - **Existing Baseline (Pre-Event)**: Mobile UI frame, basic Firebase Auth & Firestore chat.
 - **Added at ETHGlobal Mumbai**:
   - Full **Arkiv DB-Chain Integration** (`ArkivDatabaseService.kt`, `arkiv/schema.md`, `arkiv/friction.md`, `arkiv/judge_criteria.md`).
-  - **Swarm Decentralized Blob Storage** (`SwarmStorageService.kt`, `arkiv/swarm.md`, AES-256 encrypted BZZ reference binding).
+  - Swarm prototype (retired from Android, see [historical notes](./arkiv/swarm.md)).
   - **World ID 4.0 IDKit & Agent Pass Integration** (`WorldIdAgentPassService.kt`, `HumanGate.kt`, `proofOfHuman` verification).
   - **0G Private Computer** verifiable AI computer vision inference (`0gm-1.0` / `qwen-omni`) & daily iAI compute credits.
   - **Android 15/16 16 KB Page-Size Device Compatibility** (`useLegacyPackaging = false`, `android:extractNativeLibs="false"`).

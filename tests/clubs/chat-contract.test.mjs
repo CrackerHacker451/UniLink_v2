@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { collection, getDocs, query, orderBy, limitToLast, endBefore, startAt, Timestamp, doc, setDoc, updateDoc, getDoc, writeBatch } from 'firebase/firestore';
+import { where, limit, collection, getDocs, query, orderBy, limitToLast, endBefore, startAt, Timestamp, doc, setDoc, updateDoc, getDoc, writeBatch } from 'firebase/firestore';
 
 let env;
 const account = uid => env.authenticatedContext(uid, {humanVerified:true}).firestore();
@@ -58,4 +58,41 @@ test('backwards cursors retain tied timestamps and live arrivals without gaps ac
   }
   const other = account('nonmember');
   await assertFails(getDocs(query(collection(room(other,id),'messages'),orderBy('timestamp'),limitToLast(51))));
+});
+
+test('recipient acknowledges 505 messages in bounded batches without changing other receipts', async () => {
+  const id = 'receipt-history', reader = account('reader');
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(room(db,id),{participants:['sender','reader'],isGroup:false,unreadCounts:{reader:505,sender:1}});
+    for(let start=0;start<505;start+=250) {
+      const batch = writeBatch(db);
+      for(let i=start;i<Math.min(505,start+250);i++) {
+        batch.set(doc(room(db,id),'messages',String(i)),{senderId:'sender',receiverId:'reader',messageText:'hi',status:'sent'});
+      }
+      await batch.commit();
+    }
+    await setDoc(msg(db,id),{senderId:'reader',receiverId:'sender',messageText:'reply',status:'sent'});
+  });
+  const pending = query(collection(room(reader,id),'messages'),where('status','==','sent'),where('receiverId','==','reader'),limit(100));
+  for (const size of [100,100,100,100,100,5,0]) {
+    const page = await assertSucceeds(getDocs(pending));
+    assert.equal(page.size,size);
+    if (!size) break;
+    const batch = writeBatch(reader);
+    page.docs.forEach(d => batch.update(d.ref,{status:'seen'}));
+    await assertSucceeds(batch.commit());
+  }
+  await assertSucceeds(updateDoc(room(reader,id),{'unreadCounts.reader':0}));
+  assert.equal((await getDoc(msg(reader,id))).data().status,'sent');
+  assert.deepEqual((await getDoc(room(reader,id))).data().unreadCounts,{reader:0,sender:1});
+});
+
+test('group read changes only the current member badge and never a global seen status', async () => {
+  const a=account('one'), b=account('two'), id='group-receipts';
+  await assertSucceeds(setDoc(room(a,id),{participants:['one','two','three'],isGroup:true,unreadCounts:{two:1,three:1}}));
+  await assertSucceeds(setDoc(msg(a,id),{senderId:'one',receiverId:'two',messageText:'hello',status:'sent'}));
+  await assertFails(updateDoc(msg(b,id),{status:'seen'}));
+  await assertSucceeds(updateDoc(room(b,id),{'unreadCounts.two':0}));
+  assert.equal((await getDoc(room(b,id))).data().unreadCounts.three,1);
 });

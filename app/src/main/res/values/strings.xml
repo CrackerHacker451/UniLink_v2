@@ -117,4 +117,9 @@
     <string name="chat_retry">Retry</string>
     <string name="chat_send_failed">Message not saved. Please try again.</string>
     <string name="team_banner_failed">Could not update the team banner. Please try again.</string>
+    <string name="project_image_failed">Photo could not be sent. Check your connection and team access.</string>
+    <string name="project_image_loading">Opening team photo…</string>
+    <string name="project_image_unavailable">Photo unavailable. Check your connection and team access.</string>
+    <string name="project_photo">Team photo</string>
+    <string name="chat_read_failed">Could not sync read status.</string>
 </resources>
