@@ -23,6 +23,8 @@ This repository owns the combined Firestore and Storage rules. Deploy only those
 firebase deploy --only firestore:rules,storage --project uni-link-b7f2c
 ```
 
+The web companion can open the Android Teams, Clubs, and specific project detail screens through navigation-only links (newtonslobby://campus/...). Project share links use https://newtonslobby.com/?team=ID#teams. No auth token is passed in links. Signed-out users authenticate in Android and app-lock checks still apply. Website profile and club discovery are read-only views of the canonical Firebase records; no data migration is performed.
+
 Test this configuration and both clients in staging before a production rollout.
 
 ---

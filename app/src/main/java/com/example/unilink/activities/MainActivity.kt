@@ -68,12 +68,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         if (auth.currentUser != null && ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
-            startActivity(Intent(this, SplashActivity::class.java))
+            startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, SplashActivity::class.java)))
             finish()
             return
         }
         if (auth.currentUser == null) {
-            startActivity(Intent(this, LoginActivity::class.java))
+            startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
             finish()
             return
         }
@@ -133,6 +133,25 @@ class MainActivity : AppCompatActivity() {
         refreshFcmTokenOnLaunch()
         checkForAppUpdates()
         openNotificationInbox(intent)
+        openCampusDestination(intent)
+    }
+
+    private fun openCampusDestination(source: Intent) {
+        if (auth.currentUser == null || !::binding.isInitialized) return
+        if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
+            startActivity(com.example.unilink.utils.CampusLink.forward(source, Intent(this, SplashActivity::class.java)))
+            finish()
+            return
+        }
+        val route = com.example.unilink.utils.CampusLink.consume(source) ?: return
+        when (route) {
+            "teams" -> startActivity(Intent(this, TeamSquadsHubActivity::class.java))
+            "clubs" -> startActivity(Intent(this, ClubsActivity::class.java))
+            else -> if (route.startsWith("team/")) {
+                startActivity(Intent(this, ProjectDetailsActivity::class.java)
+                    .putExtra("projectId", route.removePrefix("team/")))
+            }
+        }
     }
 
     private fun refreshFcmTokenOnLaunch() {
@@ -149,7 +168,13 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (auth.currentUser != null) openNotificationInbox(intent)
+        if (auth.currentUser != null) {
+            openCampusDestination(intent)
+            if (!isFinishing) openNotificationInbox(intent)
+        } else if (com.example.unilink.utils.CampusLink.destination(intent) != null) {
+            startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
+            finish()
+        }
     }
 
     private fun checkAndRequestPermissions() {

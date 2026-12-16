@@ -230,7 +230,7 @@ class LoginActivity : AppCompatActivity() {
             }
             showLoading(false)
             if (task.result == true) {
-                startActivity(Intent(this, ProfileSetupActivity::class.java))
+                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, ProfileSetupActivity::class.java)))
                 finish()
             } else {
                 navigateToMain()
@@ -254,7 +254,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun navigateToMain() {
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, MainActivity::class.java)))
         finish()
     }
 }
