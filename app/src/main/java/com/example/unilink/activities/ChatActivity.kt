@@ -31,6 +31,7 @@ import com.example.unilink.adapters.ChatAdapter
 import com.example.unilink.databinding.ActivityChatBinding
 import com.example.unilink.models.ChatMessage
 import com.example.unilink.repository.ChatRepository
+import com.example.unilink.repository.ProjectImage
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.EncryptionUtils
 import com.example.unilink.utils.HapticUtils
@@ -77,17 +78,8 @@ class ChatActivity : AppCompatActivity() {
             val rid = receiverId ?: ""
             
             if (isProjectSync) {
-                val fileName = "file_${System.currentTimeMillis()}"
-                Toast.makeText(this, "Uploading to Web Team...", Toast.LENGTH_SHORT).show()
-                storageRepository.uploadTeamAttachment(cid, it, fileName) { url ->
-                    if (url != null) {
-                        chatRepository.sendMessage(cid, "📎 Attached File", currentUsername, isGroup, null, isProjectSync = true) {
-                            Toast.makeText(this, if (it) "File notification sent" else "File notification failed", Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        Toast.makeText(this, "File upload failed or unsupported", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                val owner = auth.currentUser?.uid ?: return@let
+                sendProjectImage(cid, owner, it)
                 return@let
             }
             
@@ -105,6 +97,61 @@ class ChatActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun sendProjectImage(project: String, owner: String, uri: android.net.Uri) {
+        if (_binding == null || auth.currentUser?.uid != owner) return
+        val id = java.util.UUID.randomUUID().toString()
+        binding.btnAttach.isEnabled = false
+        fun finishUpload(success: Boolean) {
+            val views = _binding ?: return
+            views.btnAttach.isEnabled = true
+            if (!success && auth.currentUser?.uid == owner) {
+                Snackbar.make(views.root, R.string.project_image_failed, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.chat_retry) { sendProjectImage(project, owner, uri) }.show()
+            }
+        }
+        storageRepository.uploadProjectImage(project, owner, id, uri) { uploaded ->
+            if (!uploaded) finishUpload(false)
+            else chatRepository.sendProjectImage(project, owner, id, currentUsername) { sent ->
+                if (!sent) storageRepository.discardProjectImage(project, owner, id)
+                finishUpload(sent)
+            }
+        }
+    }
+
+    private var openingImage = false
+    private fun openProjectImage(msg: ChatMessage) {
+        val project = chatId ?: return
+        if (openingImage || _binding == null || !isProjectSync) return
+        openingImage = true
+        val progress = Snackbar.make(binding.root, R.string.project_image_loading, Snackbar.LENGTH_INDEFINITE)
+        progress.show()
+        storageRepository.readProjectImage(project, msg.senderId, msg.messageId) { bytes ->
+            openingImage = false
+            progress.dismiss()
+            val views = _binding ?: return@readProjectImage
+            if (isFinishing || isDestroyed || !hasWindowFocus()) return@readProjectImage
+            if (bytes == null) {
+                Snackbar.make(views.root, R.string.project_image_unavailable, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.chat_retry) { openProjectImage(msg) }.show()
+                return@readProjectImage
+            }
+            val image = android.widget.ImageView(this).apply {
+                adjustViewBounds = true
+                contentDescription = getString(R.string.project_photo)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            }
+            val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setView(image).setPositiveButton(android.R.string.ok, null).show()
+            val request = image.load(bytes) {
+                size(1440, 1440)
+                memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                error(android.R.drawable.stat_notify_error)
+            }
+            dialog.setOnDismissListener { request.dispose(); image.setImageDrawable(null) }
         }
     }
 
@@ -149,7 +196,6 @@ class ChatActivity : AppCompatActivity() {
         setupToolbarActions()
         
         chatId?.let { 
-            if (!isProjectSync) chatRepository.markChatAsRead(it)
             com.example.unilink.repository.NotificationRepository().markNotificationsByTargetAsRead(it)
         }
     }
@@ -401,6 +447,37 @@ class ChatActivity : AppCompatActivity() {
             }
     }
 
+    private val viewerUid = auth.currentUser?.uid.orEmpty()
+    private var lastUnread = 0
+    private var readBusy = false
+    private var readAgain = false
+    private var messagesReady = false
+    private var latestId: String? = null
+
+    private fun showingChat() = _binding != null && messagesReady && !isProjectSync &&
+        viewerUid.isNotEmpty() && viewerUid == auth.currentUser?.uid &&
+        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+    private fun scheduleRead() {
+        val id = chatId ?: return
+        if (!showingChat()) return
+        if (readBusy) {
+            readAgain = true
+            return
+        }
+        readBusy = true
+        chatRepository.markChatAsRead(id, viewerUid, ::showingChat) { success ->
+            readBusy = false
+            val pending = readAgain
+            readAgain = false
+            if (showingChat()) {
+                if (pending) scheduleRead()
+                else if (!success) Snackbar.make(binding.root, R.string.chat_read_failed, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.chat_retry) { scheduleRead() }.show()
+            }
+        }
+    }
+
     private fun listenForChatRoomUpdates() {
         chatId?.let { id ->
             chatRoomListener = chatRepository.observeChatRoom(id) { room ->
@@ -411,6 +488,9 @@ class ChatActivity : AppCompatActivity() {
                     binding.typingIndicator.visibility = if (isReceiverTyping) View.VISIBLE else View.GONE
                 }
 
+                val unread = room.unreadCounts[viewerUid] ?: 0
+                if (unread > 0 && unread != lastUnread) scheduleRead()
+                lastUnread = unread
                 // Room snapshots are for shared chat state, never personal wallpaper settings.
             }
         }
@@ -456,7 +536,10 @@ class ChatActivity : AppCompatActivity() {
         adapter = ChatAdapter(
             currentUserId = auth.currentUser?.uid ?: "",
             chatId = chatId ?: "",
-            onMessageClick = { msg, _ -> showMessageActions(msg) },
+            onMessageClick = { msg, _ ->
+                if (isProjectSync && msg.type == ProjectImage.TYPE) openProjectImage(msg)
+                else showMessageActions(msg)
+            },
             onMessageDoubleTap = { msg -> if (!isProjectSync) chatRepository.toggleReaction(chatId!!, msg.messageId, "❤️") },
             onPollVote = { _, _ -> },
             onDuelAccept = { msg -> acceptDuelChallenge(msg) }
@@ -855,6 +938,7 @@ class ChatActivity : AppCompatActivity() {
             val views = _binding
             if (views != null && ticket == generation) {
                 generation++
+                messagesReady = false
                 adapter.updateMessages(emptyList())
                 views.loadOlder.visibility = View.GONE
                 Snackbar.make(views.root, R.string.chat_load_failed, Snackbar.LENGTH_INDEFINITE)
@@ -863,6 +947,13 @@ class ChatActivity : AppCompatActivity() {
         }) update@{ rows, first, hasOlder ->
             val views = _binding ?: return@update
             if (generation != ticket) return@update
+            messagesReady = rows.isNotEmpty()
+            val newest = rows.lastOrNull()
+            if (newest != null && newest.messageId != latestId) {
+                val firstLoad = latestId == null
+                latestId = newest.messageId
+                if (firstLoad || newest.senderId != viewerUid) scheduleRead()
+            }
             oldest = first
             val available = if (start == null) hasOlder else more
             views.loadOlder.visibility = if (available && first != null) View.VISIBLE else View.GONE
@@ -885,6 +976,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        _binding?.root?.post { scheduleRead() }
         if (_binding != null && !wallpaperBusy) applySavedWallpaper()
     }
 

@@ -94,3 +94,18 @@ test('project messages and web mirrors follow current membership and authenticat
     await assertSucceeds(deleteDoc(message(owner, path)));
   }
 });
+
+test('project photos use one message ID across both paths without a download URL', async () => {
+  const owner = account('photographer'), id = 'photos';
+  await assertSucceeds(setDoc(project(owner,id),details(id,'photographer','unilink_app')));
+  const photo = {senderId:'photographer',type:'project_image',text:'Photo',timestamp:serverTimestamp()};
+  const key = '12345678-1234-1234-1234-123456789012';
+  const batch = writeBatch(owner);
+  for (const path of ['projects','hl_teams']) {
+    const message = k => doc(owner,path,id,'messages',k);
+    await assertFails(setDoc(message('invalid'),photo));
+    await assertFails(setDoc(message(key),{...photo,mediaUrl:'https://example.org'}));
+    batch.set(message(key),photo);
+  }
+  await assertSucceeds(batch.commit());
+});

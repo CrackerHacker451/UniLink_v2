@@ -281,12 +281,15 @@ service cloud.firestore {
         && request.auth.uid in get(project).data.members;
     }
 
-    function validProjectMessage() {
+    function validProjectMessage(messageId) {
       let data = request.resource.data;
       let text = data.get('text', data.get('messageText', ''));
       return data.senderId == request.auth.uid && text is string
         && text.size() > 0 && text.size() <= 5000
         && data.get('messageText', text) == text
+        && (data.get('type', 'text') != 'project_image' ||
+          (messageId.matches('[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}') &&
+           data.keys().hasOnly(['text','messageText','type','senderId','senderName','senderUsername','timestamp'])))
         && data.timestamp == request.time;
     }
 
@@ -379,7 +382,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow read: if projectChatMember(projectId);
-        allow create: if projectChatMember(projectId) && validProjectMessage();
+        allow create: if projectChatMember(projectId) && validProjectMessage(messageId);
         allow delete: if projectChatMember(projectId) && resource.data.senderId == request.auth.uid;
       }
     }
@@ -395,7 +398,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow read: if projectChatMember(teamId);
-        allow create: if projectChatMember(teamId) && validProjectMessage();
+        allow create: if projectChatMember(teamId) && validProjectMessage(messageId);
         allow delete: if projectChatMember(teamId) && resource.data.senderId == request.auth.uid;
       }
     }

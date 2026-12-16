@@ -1,7 +1,8 @@
+import assert from "node:assert/strict";
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, uploadBytes, getDownloadURL, getMetadata } from 'firebase/storage';
+import { ref, getBytes, deleteObject, uploadBytes, getDownloadURL, getMetadata } from 'firebase/storage';
 import { doc, setDoc } from 'firebase/firestore';
 
 let env;
@@ -57,4 +58,22 @@ test('team cover persists at the owner path for members only', async () => {
   await assertFails(getDownloadURL(ref(bucket('carol'),path)));
   await assertFails(uploadBytes(ref(bucket('bob'),path),bytes,jpg));
   await assertFails(uploadBytes(ref(bucket('bob'),'teams/project-1/banner/bob/cover.jpg'),bytes,jpg));
+});
+
+test('project image reads follow membership and failed uploads can be removed by their owner', async () => {
+  const path = 'teams/photos/attachments/alice/12345678-1234-1234-1234-123456789012.jpg';
+  const setMembers = members => env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(),'projects','photos'),{ownerId:'alice',members});
+  });
+  await setMembers(['alice','bob']);
+  const own = ref(bucket('alice'),path);
+  await assertSucceeds(uploadBytes(own,bytes,jpg));
+  const other = ref(bucket('bob'),path);
+  const downloaded = await assertSucceeds(getBytes(other,8*1024*1024));
+  assert.deepEqual(new Uint8Array(downloaded), bytes);
+  await assertFails(deleteObject(other));
+  await setMembers(['alice']);
+  await assertFails(getBytes(other));
+  await assertSucceeds(deleteObject(own));
+  await assertFails(getBytes(own));
 });

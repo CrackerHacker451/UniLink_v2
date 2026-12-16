@@ -6,6 +6,7 @@ import com.example.unilink.models.ChatRoom
 import com.example.unilink.utils.EncryptionUtils
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.DocumentSnapshot
@@ -20,6 +21,24 @@ class ChatRepository {
 
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
+
+    fun sendProjectImage(project: String, owner: String, id: String, name: String, done: (Boolean) -> Unit) {
+        if (owner != auth.currentUser?.uid || ProjectImage.path(project, owner, id) == null) return done(false)
+        writeProjectMessage(project, owner, name, "📷 Photo · Tap to open", id, done)
+    }
+
+    private fun writeProjectMessage(project: String, owner: String, name: String, text: String,
+                                    imageId: String?, done: (Boolean) -> Unit) {
+        val fields = hashMapOf<String, Any>(
+            "text" to text, "messageText" to text, "senderId" to owner,
+            "senderName" to name, "senderUsername" to name, "timestamp" to FieldValue.serverTimestamp()
+        )
+        val collection = db.collection("projects").document(project).collection("messages")
+        val message = if (imageId == null) collection.document() else collection.document(imageId)
+        if (imageId != null) fields["type"] = ProjectImage.TYPE
+        val mirror = db.collection("hl_teams").document(project).collection("messages").document(message.id)
+        db.batch().set(message, fields).set(mirror, fields).commit().addOnCompleteListener { done(it.isSuccessful) }
+    }
 
     fun sendMessage(
         chatId: String,
@@ -39,19 +58,7 @@ class ChatRepository {
         }
 
         if (isProjectSync) {
-            val messageData = hashMapOf(
-                "text" to text,
-                "messageText" to text,
-                "senderId" to currentUserId,
-                "senderName" to senderUsername,
-                "senderUsername" to senderUsername,
-                "timestamp" to FieldValue.serverTimestamp()
-            )
-            val batch = db.batch()
-            val msgRef = db.collection("projects").document(chatId).collection("messages").document()
-            batch.set(msgRef, messageData)
-            batch.set(db.collection("hl_teams").document(chatId).collection("messages").document(msgRef.id), messageData)
-            batch.commit().addOnCompleteListener { onComplete(it.isSuccessful) }
+            writeProjectMessage(chatId, currentUserId, senderUsername, text, null, onComplete)
             return
         }
 
@@ -600,26 +607,47 @@ class ChatRepository {
             .addOnCompleteListener { onComplete(it.isSuccessful) }
     }
 
-    fun markChatAsRead(chatId: String) {
-        val currentUserId = auth.currentUser?.uid ?: return
+    fun markChatAsRead(chatId: String, viewer: String, visible: () -> Boolean, done: (Boolean) -> Unit) {
         val room = db.collection("chats").document(chatId)
-        room.get().addOnSuccessListener { snapshot ->
-            if (!snapshot.exists()) return@addOnSuccessListener
-            // Group-wide "seen" is misleading: only reset this member's unread count.
-            room.update("unreadCounts.$currentUserId", 0L)
-                .addOnFailureListener { Log.w("ChatRepo", "Unread reset failed", it) }
-            if (snapshot.getBoolean("isGroup") == true) return@addOnSuccessListener
-            room.collection("messages").whereEqualTo("status", "sent")
-                .whereEqualTo("receiverId", currentUserId).limit(200).get()
-                .addOnSuccessListener { page ->
-                    if (page.isEmpty) return@addOnSuccessListener
-                    val batch = db.batch()
-                    page.documents.forEach { batch.update(it.reference, "status", "seen") }
-                    batch.commit().addOnSuccessListener {
-                        if (page.size() == 200 && auth.currentUser?.uid == currentUserId) markChatAsRead(chatId)
-                    }.addOnFailureListener { Log.w("ChatRepo", "Read receipt write failed", it) }
-                }.addOnFailureListener { Log.w("ChatRepo", "Read receipt query failed", it) }
-        }.addOnFailureListener { Log.w("ChatRepo", "Chat read state unavailable", it) }
+        fun active() = auth.currentUser?.uid == viewer && visible()
+        if (!active()) return done(false)
+        room.get(Source.SERVER).addOnSuccessListener { initial ->
+            if (!active() || !initial.exists()) return@addOnSuccessListener done(false)
+            val field = FieldPath.of("unreadCounts", viewer)
+            val count = initial.get(field) as? Number ?: 0
+            val stamp = initial.get("lastTimestamp")
+            fun reconcile() {
+                if (!active()) return done(false)
+                if (count.toLong() == 0L) return done(true)
+                // Leave arrivals after this read pass for the next visible snapshot.
+                db.runTransaction { tx ->
+                    val current = tx.get(room)
+                    if (auth.currentUser?.uid == viewer && current.exists() &&
+                        current.get(field) == count && current.get("lastTimestamp") == stamp) {
+                        tx.update(room, field, 0L)
+                    }
+                    true
+                }.addOnCompleteListener { done(it.isSuccessful) }
+            }
+            fun nextPage() {
+                if (!active()) return done(false)
+                room.collection("messages").whereEqualTo("status", "sent")
+                    .whereEqualTo("receiverId", viewer).limit(100).get(Source.SERVER)
+                    .addOnSuccessListener page@{ page ->
+                        if (!active()) return@page done(false)
+                        if (page.isEmpty) return@page reconcile()
+                        val batch = db.batch()
+                        page.documents.forEach { batch.update(it.reference, "status", "seen") }
+                        batch.commit().addOnCompleteListener { result ->
+                            if (!result.isSuccessful) done(false)
+                            else if (page.size() == 100) nextPage()
+                            else reconcile()
+                        }
+                    }.addOnFailureListener { done(false) }
+            }
+            // A group read only acknowledges this member's badge.
+            if (initial.getBoolean("isGroup") == true) reconcile() else nextPage()
+        }.addOnFailureListener { done(false) }
     }
 
     fun createGroup(groupName: String, memberIds: List<String>, onComplete: (String?) -> Unit) {

@@ -62,12 +62,14 @@ class StorageRepository {
         null // A document provider can disappear or revoke access after selection.
     }
 
-    private fun upload(owner: String, ref: StorageReference, done: (String?) -> Unit, start: () -> UploadTask) {
+    private fun upload(owner: String, ref: StorageReference, done: (String?) -> Unit, privateObject: Boolean = false, start: () -> UploadTask) {
         if (uid() != owner) return done(null)
         val task = try { start() } catch (_: Exception) { return done(null) }
         task.addOnCompleteListener { result ->
             if (!result.isSuccessful || uid() != owner) {
                 done(null)
+            } else if (privateObject) {
+                done(ref.path)
             } else {
                 ref.downloadUrl.addOnCompleteListener { url ->
                     done(if (url.isSuccessful && uid() == owner) url.result.toString() else null)
@@ -76,8 +78,9 @@ class StorageRepository {
         }
     }
 
-    private fun image(path: String, uri: Uri, width: Int, height: Int, done: (String?) -> Unit) {
+    private fun image(path: String, uri: Uri, width: Int, height: Int, done: (String?) -> Unit, privateOwner: String? = null) {
         val owner = uid() ?: return done(null)
+        if (privateOwner != null && owner != privateOwner) return done(null)
         val ref = storage?.reference?.child(path) ?: return done(null)
         worker.execute {
             val bytes = try { compact(uri, width, height) } catch (e: Exception) {
@@ -85,7 +88,7 @@ class StorageRepository {
             } catch (_: OutOfMemoryError) { null }
             main.post {
                 if (bytes == null || uid() != owner) { done(null); return@post }
-                upload(owner, ref, done) { ref.putBytes(bytes, metadata("image/jpeg")) }
+                upload(owner, ref, done, privateOwner != null) { ref.putBytes(bytes, metadata("image/jpeg")) }
             }
         }
     }
@@ -133,14 +136,27 @@ class StorageRepository {
         image("chat_media/$chatId/${UUID.randomUUID()}.jpg", imageUri, 1440, 1440, onComplete)
     }
 
-    fun uploadTeamAttachment(teamId: String, fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
-        if (teamId.isBlank() || '/' in teamId) return onComplete(null)
-        val owner = uid() ?: return onComplete(null)
-        val type = mime(UniLinkApp.instance, fileUri) ?: return onComplete(null)
-        val key = UUID.randomUUID().toString()
-        if (type.startsWith("image/")) image("teams/$teamId/attachments/$owner/$key.jpg", fileUri, 1920, 1920, onComplete)
-        else if (type == "application/pdf") file(owner, "teams/$teamId/attachments/$owner/$key.pdf", fileUri, type, onComplete)
-        else onComplete(null)
+    fun uploadProjectImage(project: String, sender: String, id: String, uri: Uri, done: (Boolean) -> Unit) {
+        val path = ProjectImage.path(project, sender, id) ?: return done(false)
+        if (mime(UniLinkApp.instance, uri)?.startsWith("image/") != true) return done(false)
+        image(path, uri, 1440, 1440, { done(it != null) }, sender)
+    }
+
+    fun discardProjectImage(project: String, sender: String, id: String) {
+        if (uid() != sender) return
+        val path = ProjectImage.path(project, sender, id) ?: return
+        storage?.reference?.child(path)?.delete()?.addOnFailureListener {
+            Log.w("StorageRepository", "Failed to clean up an unsent project attachment")
+        }
+    }
+
+    fun readProjectImage(project: String, sender: String, id: String, done: (ByteArray?) -> Unit) {
+        val viewer = uid() ?: return done(null)
+        val path = ProjectImage.path(project, sender, id) ?: return done(null)
+        val ref = storage?.reference?.child(path) ?: return done(null)
+        ref.getBytes(ProjectImage.MAX_BYTES).addOnCompleteListener { task ->
+            done(if (task.isSuccessful && uid() == viewer) task.result else null)
+        }
     }
 
     fun uploadVaultPdf(fileUri: Uri, fileName: String, onComplete: (String?) -> Unit) {
@@ -175,6 +191,6 @@ class StorageRepository {
 
     fun uploadDarePhoto(photoUri: Uri, onResult: (String) -> Unit) {
         val owner = uid() ?: return onResult("")
-        image("dare_media/$owner/${UUID.randomUUID()}.jpg", photoUri, 1920, 1920) { onResult(it.orEmpty()) }
+        image("dare_media/$owner/${UUID.randomUUID()}.jpg", photoUri, 1920, 1920, { onResult(it.orEmpty()) })
     }
 }
