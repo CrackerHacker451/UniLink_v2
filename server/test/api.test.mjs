@@ -30,3 +30,15 @@ test('FAIL CLOSED: a crash or missing configuration is a 500, never a success', 
   const r2 = await call(silent, '/api/verifyProof', { method: 'POST', body: '{}' });
   assert.equal(r2.status, 500);
 });
+
+test('request checks run before initializing verification services', async () => {
+  let calls = 0;
+  const h = createHandler(() => { calls++; throw Error(); });
+  assert.equal((await call(h, '/api/startVerification', {method:'GET'})).status, 405);
+  for (const [route, size] of [['rpSignature',4096], ['verifyProof',262144]]) {
+    const r = await call(h, '/api/' + route, {method:'POST', body: ' '.repeat(size) + '{}'});
+    assert.equal(r.status, 413);
+    assert.equal((await r.json()).error, 'too_large');
+  }
+  assert.equal(calls, 0);
+});

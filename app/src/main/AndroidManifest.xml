@@ -24,10 +24,8 @@
 
     <application
         android:name=".UniLinkApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:extractNativeLibs="false"
-        android:debuggable="false"
-        tools:replace="android:debuggable"
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -45,6 +43,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="newtonslobby" android:host="campus" />
             </intent-filter>
         </activity>
 
@@ -137,11 +141,11 @@
 
         <activity
             android:name=".activities.HackathonsHubActivity"
-            android:exported="true" />
+            android:exported="false" />
 
         <activity
             android:name=".activities.TeamSquadsHubActivity"
-            android:exported="true" />
+            android:exported="false" />
 
     </application>
 

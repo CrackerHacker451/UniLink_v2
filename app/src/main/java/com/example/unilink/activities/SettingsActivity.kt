@@ -67,12 +67,18 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "Set up a device screen lock first.", Toast.LENGTH_LONG).show()
                 return@setOnCheckedChangeListener
             }
+            val session = ThemeUtils.lockSession
+            val attempt = session.begin(auth.currentUser?.uid) ?: run {
+                binding.switchAppLock.isChecked = ThemeUtils.isAppLockEnabled(this)
+                return@setOnCheckedChangeListener
+            }
             binding.switchAppLock.isEnabled = false
             showBiometricPrompt { success ->
+                if (isFinishing || isDestroyed) return@showBiometricPrompt
                 binding.switchAppLock.isEnabled = true
-                if (success) {
+                if (session.complete(attempt, auth.currentUser?.uid, success)) {
                     ThemeUtils.setAppLockEnabled(this, isChecked)
-                    ThemeUtils.setBiometricSessionPassed(isChecked)
+                    if (!isChecked) session.clear()
                     Toast.makeText(this, if (isChecked) "App Lock enabled" else "App Lock disabled", Toast.LENGTH_SHORT).show()
                 }
                 binding.switchAppLock.isChecked = ThemeUtils.isAppLockEnabled(this)
@@ -125,7 +131,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.rlLogout.setOnClickListener {
             auth.signOut()
-            ThemeUtils.setBiometricSessionPassed(false)
+            ThemeUtils.lockSession.clear()
             val intent = Intent(this, LoginActivity::class.java)
             intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             startActivity(intent)
@@ -194,7 +200,11 @@ class SettingsActivity : AppCompatActivity() {
             .setAllowedAuthenticators(ThemeUtils.lockAuthenticators)
             .build()
 
-        biometricPrompt.authenticate(promptInfo)
+        try {
+            biometricPrompt.authenticate(promptInfo)
+        } catch (_: IllegalStateException) {
+            onResult(false)
+        }
     }
 
     private fun setupThemeSelectors() {

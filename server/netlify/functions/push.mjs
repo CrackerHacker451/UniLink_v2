@@ -1,3 +1,4 @@
+import { readJson } from '../../read-json.mjs';
 import admin from 'firebase-admin';
 import pushModule from '../../push.js';
 const { createPush } = pushModule;
@@ -22,13 +23,8 @@ export function createHandler(getService) {
   return async req => {
     if (req.method !== 'POST') return json(405, 'method_not_allowed');
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type') || '')) return json(415, 'unsupported_media_type');
-    if (Number(req.headers.get('content-length')) > 4096) return json(413, 'too_large');
-    let body;
-    try {
-      const raw = await req.text();
-      if (Buffer.byteLength(raw) > 4096) return json(413, 'too_large');
-      body = JSON.parse(raw);
-    } catch (_) { return json(400, 'bad_json'); }
+    const { body, status, code } = await readJson(req, 4096);
+    if (status) return json(status, code);
     try {
       const result = await getService()({ authorization: req.headers.get('authorization'), appCheckToken: req.headers.get('x-firebase-appcheck'), body });
       return json(result.status, result.code);

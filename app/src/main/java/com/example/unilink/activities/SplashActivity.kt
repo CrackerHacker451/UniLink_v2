@@ -68,25 +68,29 @@ class SplashActivity : AppCompatActivity() {
                     navigateToMain()
                 }
             } else {
-                startActivity(Intent(this, LoginActivity::class.java))
+                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
                 finish()
             }
         }, 2000)
     }
 
     private fun showBiometricPromptForLock() {
+        if (isFinishing || isDestroyed) return
+        val session = ThemeUtils.lockSession
+        val attempt = session.begin(auth.currentUser?.uid) ?: return showLockedRecovery()
         val executor = ContextCompat.getMainExecutor(this)
         val biometricPrompt = BiometricPrompt(this, executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
-                    ThemeUtils.setBiometricSessionPassed(false)
+                    session.complete(attempt, auth.currentUser?.uid, false)
                     showLockedRecovery()
                 }
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
-                    ThemeUtils.setBiometricSessionPassed(true)
-                    navigateToMain()
+                    if (isFinishing || isDestroyed) return
+                    if (session.complete(attempt, auth.currentUser?.uid, true)) navigateToMain()
+                    else showLockedRecovery()
                 }
                 override fun onAuthenticationFailed() {
                     super.onAuthenticationFailed()
@@ -99,8 +103,16 @@ class SplashActivity : AppCompatActivity() {
             .setAllowedAuthenticators(ThemeUtils.lockAuthenticators)
             .build()
 
-        if (ThemeUtils.canAuthenticateBiometrics(this)) biometricPrompt.authenticate(promptInfo)
-        else showLockedRecovery()
+        if (ThemeUtils.canAuthenticateBiometrics(this)) {
+            try {
+                biometricPrompt.authenticate(promptInfo)
+                return
+            } catch (_: IllegalStateException) {
+                // The activity may have been stopped while starting authentication.
+            }
+        }
+        session.complete(attempt, auth.currentUser?.uid, false)
+        showLockedRecovery()
     }
 
     private fun showLockedRecovery() {
@@ -112,8 +124,10 @@ class SplashActivity : AppCompatActivity() {
             .setPositiveButton("Try again") { _, _ -> showBiometricPromptForLock() }
             .setNeutralButton("Sign out") { _, _ ->
                 auth.signOut()
-                ThemeUtils.setBiometricSessionPassed(false)
-                startActivity(Intent(this, LoginActivity::class.java))
+                ThemeUtils.lockSession.clear()
+                startActivity(Intent(this, LoginActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                })
                 finish()
             }
             .setNegativeButton("Close") { _, _ -> finishAffinity() }
@@ -124,7 +138,8 @@ class SplashActivity : AppCompatActivity() {
         val nextIntent = Intent(this, MainActivity::class.java)
         val chatId = intent.getStringExtra("chatId")
         chatId?.let { nextIntent.putExtra("chatId", it) }
-        startActivity(nextIntent)
+        nextIntent.putExtra("openNotifications", intent.getBooleanExtra("openNotifications", false))
+        startActivity(com.example.unilink.utils.CampusLink.forward(intent, nextIntent))
         finish()
     }
 

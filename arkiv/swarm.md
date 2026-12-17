@@ -1,3 +1,5 @@
+> **Archived prototype.** The Android app has retired this unused service. The examples below describe the event prototype and are no longer runnable. The prototype derived a local hash without uploading the bytes to a Bee node. Current Vault uploads use Firebase Storage. No stored records were migrated or deleted. Before reviving this feature, review historical data privately and design a versioned authenticated format with managed keys.
+
 # ETHGlobal Mumbai — Arkiv + Swarm Integration & Technical Report (`/arkiv/swarm.md`)
 
 This document outlines the dual integration of **Swarm Decentralized Storage** alongside **Arkiv DB-Chains** for **Newton's Lobby (`com.example.unilink`)**.

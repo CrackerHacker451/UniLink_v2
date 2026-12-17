@@ -272,6 +272,27 @@ service cloud.firestore {
     }
 
     // The Android Team Squads screen and newtonslobby.com use the same records.
+    // Android mirrors project messages into both paths. Only the project
+    // document establishes membership, never the compatibility record.
+    function projectChatMember(id) {
+      let project = /databases/$(database)/documents/projects/$(id);
+      return isSignedIn() && (isHumanVerified() || request.auth.token.get('email_verified', false) == true)
+        && exists(project) && get(project).data.members is list
+        && request.auth.uid in get(project).data.members;
+    }
+
+    function validProjectMessage(messageId) {
+      let data = request.resource.data;
+      let text = data.get('text', data.get('messageText', ''));
+      return data.senderId == request.auth.uid && text is string
+        && text.size() > 0 && text.size() <= 5000
+        && data.get('messageText', text) == text
+        && (data.get('type', 'text') != 'project_image' ||
+          (messageId.matches('[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}') &&
+           data.keys().hasOnly(['text','messageText','type','senderId','senderName','senderUsername','timestamp'])))
+        && data.timestamp == request.time;
+    }
+
     match /projects/{projectId} {
       function teamAccount() {
         return isSignedIn() && (request.auth.token.get('email_verified', false) == true || isHumanVerified());
@@ -360,8 +381,9 @@ service cloud.firestore {
       allow delete: if teamAccount() && (resource.data.ownerId == request.auth.uid || isAdmin());
 
       match /messages/{messageId} {
-        allow read, create: if isAuthenticated();
-        allow update, delete: if isAuthenticated() && (resource.data.senderId == request.auth.uid || isAdmin());
+        allow read: if projectChatMember(projectId);
+        allow create: if projectChatMember(projectId) && validProjectMessage(messageId);
+        allow delete: if projectChatMember(projectId) && resource.data.senderId == request.auth.uid;
       }
     }
 
@@ -375,7 +397,9 @@ service cloud.firestore {
       allow read, create, update, delete: if isAuthenticated();
 
       match /messages/{messageId} {
-        allow read, create, update, delete: if isAuthenticated();
+        allow read: if projectChatMember(teamId);
+        allow create: if projectChatMember(teamId) && validProjectMessage(messageId);
+        allow delete: if projectChatMember(teamId) && resource.data.senderId == request.auth.uid;
       }
     }
 
@@ -403,20 +427,85 @@ service cloud.firestore {
       }
     }
 
-    // Campus Live Stage Streams
+    // Campus Live Stage: public signed-in pilot, no private-room claim.
+    function stage(sid) {
+      return get(/databases/$(database)/documents/live_streams/$(sid)).data;
+    }
+    function stageHost(sid) {
+      return isSignedIn() && stage(sid).hostUid == request.auth.uid;
+    }
+    function stageOpen(sid) {
+      let s = stage(sid);
+      return isSignedIn() && s.protocol == 'stage-v2' && s.isPrivate == false && s.isLive == true &&
+        s.heartbeatAt is timestamp && s.heartbeatAt > request.time - duration.value(90, 's');
+    }
+    function stageSession(sid, viewer) {
+      return get(/databases/$(database)/documents/live_streams/$(sid)/sessions/$(viewer)).data;
+    }
+    function validStageRequest(d, viewer) {
+      return d.keys().hasOnly(['viewerUid','attempt','state','createdAt']) &&
+        d.viewerUid == viewer && d.attempt is string && d.attempt.size() == 36 &&
+        d.state == 'requested' && d.createdAt == request.time;
+    }
     match /live_streams/{streamId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && (request.resource.data.hostUid == request.auth.uid || isAdmin());
-      allow update: if isAuthenticated();
-      allow delete: if isAuthenticated() && (resource.data.hostUid == request.auth.uid || isAdmin());
+      allow read: if isSignedIn() && (isAdmin() || resource.data.hostUid == request.auth.uid ||
+        (resource.data.get('protocol','') == 'stage-v2' && resource.data.isPrivate == false));
+      allow create: if isSignedIn() && request.resource.data.keys().hasOnly([
+        'streamId','protocol','title','description','hostUid','hostName','isPrivate','isLive','viewerCount','startedAt','heartbeatAt']) &&
+        request.resource.data.streamId == streamId && request.resource.data.hostUid == request.auth.uid &&
+        request.resource.data.protocol == 'stage-v2' && request.resource.data.isPrivate == false &&
+        request.resource.data.isLive == true && request.resource.data.viewerCount == 0 &&
+        isValidString('title',1,80) && isValidString('description',0,500) && isValidString('hostName',1,80) &&
+        request.resource.data.startedAt == request.time && request.resource.data.heartbeatAt == request.time;
+      allow update: if stageHost(streamId) &&
+        resource.data.protocol == 'stage-v2' && resource.data.isLive == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isLive','viewerCount','heartbeatAt','endedAt']) &&
+        request.resource.data.viewerCount is int && request.resource.data.viewerCount >= 0 && request.resource.data.viewerCount <= 3 &&
+        ((request.resource.data.isLive == true && !('endedAt' in request.resource.data) &&
+          (request.resource.data.heartbeatAt == resource.data.heartbeatAt || request.resource.data.heartbeatAt == request.time)) ||
+         (request.resource.data.isLive == false && request.resource.data.viewerCount == 0 && request.resource.data.endedAt == request.time));
+      allow delete: if isAdmin() && resource.data.isLive == false;
 
-      match /chat/{messageId} {
-        allow read, create: if isAuthenticated();
-        allow delete: if isAuthenticated() && (resource.data.senderUid == request.auth.uid || isAdmin());
+      match /sessions/{viewer} {
+        allow get: if stageHost(streamId) || isOwner(viewer);
+        allow list: if stageHost(streamId);
+        allow create: if isOwner(viewer) && stageOpen(streamId) && !stageHost(streamId) &&
+          validStageRequest(request.resource.data,viewer);
+        allow update: if
+          (isOwner(viewer) && stageOpen(streamId) && resource.data.state == 'closed' &&
+            request.resource.data.attempt != resource.data.attempt && validStageRequest(request.resource.data,viewer)) ||
+          (stageOpen(streamId) && stageHost(streamId) && resource.data.state == 'requested' &&
+            request.resource.data.state == 'offered' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer','state']) &&
+            isValidString('offer',1,24000)) ||
+          (stageOpen(streamId) && isOwner(viewer) && resource.data.state == 'offered' &&
+            request.resource.data.state == 'answered' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','state']) &&
+            isValidString('answer',1,24000)) ||
+          ((stageHost(streamId) || isOwner(viewer)) && resource.data.state != 'closed' &&
+            request.resource.data.state == 'closed' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']));
+        match /attempts/{attempt}/candidates/{candidateId} {
+          allow read: if (stageHost(streamId) || isOwner(viewer)) && stageSession(streamId,viewer).attempt == attempt;
+          allow create: if stageOpen(streamId) && (stageHost(streamId) || isOwner(viewer)) &&
+            stageSession(streamId,viewer).attempt == attempt &&
+            stageSession(streamId,viewer).state in ['offered','answered'] &&
+            request.resource.data.keys().hasOnly(['senderUid','mid','index','candidate']) &&
+            request.resource.data.senderUid == request.auth.uid && request.resource.data.index is int &&
+            request.resource.data.index >= 0 && request.resource.data.index <= 8 &&
+            isValidString('candidate',1,2048) &&
+            (request.resource.data.mid == null || isValidString('mid',1,64));
+        }
       }
-
+      match /chat/{messageId} {
+        allow read: if stageOpen(streamId);
+        allow create: if stageOpen(streamId) && request.resource.data.keys().hasOnly(['id','senderUid','senderName','messageText','timestamp']) &&
+          request.resource.data.id == messageId && request.resource.data.senderUid == request.auth.uid &&
+          isValidString('senderName',1,80) && isValidString('messageText',1,500) && request.resource.data.timestamp == request.time;
+        allow delete: if stageHost(streamId) || (isSignedIn() && resource.data.senderUid == request.auth.uid) || isAdmin();
+      }
       match /reactions/{reactionId} {
-        allow read, create: if isAuthenticated();
+        allow read: if stageOpen(streamId);
+        allow create: if stageOpen(streamId) && request.resource.data.keys().hasOnly(['id','senderUid','emoji','timestamp']) &&
+          request.resource.data.id == reactionId && request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.emoji in ['❤️','👏','🔥'] && request.resource.data.timestamp == request.time;
       }
     }
 
