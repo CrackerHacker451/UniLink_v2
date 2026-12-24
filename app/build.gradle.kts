@@ -15,6 +15,14 @@ val releaseStorePassword = releaseValue("NL_RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = releaseValue("NL_RELEASE_KEY_ALIAS")
 val releaseKeyPassword = releaseValue("NL_RELEASE_KEY_PASSWORD")
 val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword).all { it != null }
+// Configure only on trusted review machines. Never expose keystores to PR runners.
+val reviewStore = releaseValue("NL_REVIEW_STORE_FILE")
+val reviewPassword = releaseValue("NL_REVIEW_STORE_PASSWORD")
+val reviewAlias = releaseValue("NL_REVIEW_KEY_ALIAS")
+val reviewKeyPassword = releaseValue("NL_REVIEW_KEY_PASSWORD")
+val reviewValues = listOf(reviewStore, reviewPassword, reviewAlias, reviewKeyPassword)
+val reviewReady = reviewValues.all { it != null }
+require(reviewReady || reviewValues.all { it == null }) { "Incomplete NL_REVIEW signing configuration" }
 val configuredPushOrigin = releaseValue("NL_PUSH_BACKEND_ORIGIN")?.trim()?.trimEnd('/') ?: ""
 val validPushOrigin = configuredPushOrigin.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?"))
 require(configuredPushOrigin.isEmpty() || validPushOrigin) { "NL_PUSH_BACKEND_ORIGIN must be an HTTPS origin without a path." }
@@ -35,6 +43,14 @@ android {
     }
 
     signingConfigs {
+        if (reviewReady) {
+            create("reviewKey") {
+                storeFile = rootProject.file(requireNotNull(reviewStore))
+                storePassword = reviewPassword
+                keyAlias = reviewAlias
+                keyPassword = reviewKeyPassword
+            }
+        }
         if (releaseSigningReady) {
             create("production") {
                 storeFile = file(releaseStore!!)
@@ -52,7 +68,7 @@ android {
         create("campusReview") {
             initWith(getByName("release"))
             isDebuggable = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (reviewReady) "reviewKey" else "debug")
             versionNameSuffix = "-campus-review"
             matchingFallbacks += listOf("release")
         }

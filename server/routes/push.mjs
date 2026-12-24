@@ -1,6 +1,6 @@
-import { readJson } from '../../read-json.mjs';
+import { readJson } from '../read-json.mjs';
 import admin from 'firebase-admin';
-import pushModule from '../../push.js';
+import pushModule from '../push.js';
 const { createPush } = pushModule;
 let cached;
 function getPush() {
@@ -35,4 +35,4 @@ export function createHandler(getService) {
   };
 }
 export default createHandler(getPush);
-export const config = { path: '/api/sendPush' };
+

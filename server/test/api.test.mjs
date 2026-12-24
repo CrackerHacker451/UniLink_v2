@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHandler } from '../netlify/functions/api.mjs';
+import { createHandler } from '../routes/api.mjs';
 
-const call = (handler, path, init) => handler(new Request('https://x.netlify.app' + path, init));
+const call = (handler, path, init) => handler(new Request('https://api.example.org' + path, init));
 
 test('routes to the gate and returns its status and body', async () => {
   let seen;

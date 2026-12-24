@@ -6,13 +6,20 @@ import com.google.firebase.auth.FirebaseUser
 internal object StudentSession {
     private var accepted: FirebaseUser? = null
     fun allows(user: FirebaseUser?) = user != null && user === accepted && user.isEmailVerified
-    fun verify(user: FirebaseUser, done: (Boolean) -> Unit) {
+    enum class Status { APPROVED, TOKEN_ERROR, UNVERIFIED, MISSING_ENROLLMENT }
+    fun verify(user: FirebaseUser, done: (Status) -> Unit) {
+        accepted = null
         user.getIdToken(true).addOnCompleteListener { result ->
             val claims = if (result.isSuccessful) result.result?.claims else null
-            val ok = user.isEmailVerified && !user.email.isNullOrBlank() &&
-                claims?.get("email_verified") == true && claims?.get("nstEmail") == user.email
-            if (ok) accepted = user
-            done(ok)
+            val status = when {
+                claims == null -> Status.TOKEN_ERROR
+                !user.isEmailVerified || user.email.isNullOrBlank() ||
+                    claims["email_verified"] != true -> Status.UNVERIFIED
+                claims["nstEmail"] != user.email -> Status.MISSING_ENROLLMENT
+                else -> Status.APPROVED
+            }
+            if (status == Status.APPROVED) accepted = user
+            done(status)
         }
     }
 }

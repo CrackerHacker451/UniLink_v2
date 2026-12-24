@@ -1,9 +1,9 @@
-import { readJson } from '../../read-json.mjs';
+import { readJson } from '../read-json.mjs';
 import admin from 'firebase-admin';
 import { signRequest } from '@worldcoin/idkit-core/signing';
 import { hashSignal } from '@worldcoin/idkit-core/hashing';
 import { Nullifier } from '@worldcoin/idkit-core/nullifier';
-import gateModule from '../../gate.js';
+import gateModule from '../gate.js';
 
 const { createGate } = gateModule;
 const ROUTES = ['startVerification', 'rpSignature', 'verifyProof'];
@@ -64,4 +64,4 @@ export function createHandler(getGate) {
 }
 
 export default createHandler(realGate);
-export const config = { path: ['/api/startVerification', '/api/rpSignature', '/api/verifyProof'] };
+

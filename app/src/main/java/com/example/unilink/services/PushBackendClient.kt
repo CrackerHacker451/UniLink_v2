@@ -13,7 +13,7 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** Best-effort delivery request after the inbox document has committed. Never sends secrets or FCM tokens. */
-object NetlifyPushClient {
+object PushBackendClient {
     private val executor = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS,
         ArrayBlockingQueue<Runnable>(128), ThreadPoolExecutor.AbortPolicy())
 
@@ -22,7 +22,7 @@ object NetlifyPushClient {
             UniLinkApp.instance.getString(R.string.push_backend_base_url)
         }.trim().trimEnd('/')
         if (!base.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?"))) {
-            Log.w("NetlifyPush", "Configure push_backend_base_url before release")
+            Log.w("PushBackend", "Configure push_backend_base_url before release")
             return
         }
         val auth = FirebaseAuth.getInstance()
@@ -52,17 +52,17 @@ object NetlifyPushClient {
                                 .put("notificationId", notificationId).toString().toByteArray(Charsets.UTF_8)
                             conn.outputStream.use { it.write(payload) }
                             val status = conn.responseCode
-                            if (status !in 200..299) Log.w("NetlifyPush", "Push request returned HTTP $status")
+                            if (status !in 200..299) Log.w("PushBackend", "Push request returned HTTP $status")
                         } catch (_: Exception) {
-                            Log.w("NetlifyPush", "Push request failed")
+                            Log.w("PushBackend", "Push request failed")
                         } finally {
                             connection?.disconnect()
                         }
                     }
                 } catch (_: java.util.concurrent.RejectedExecutionException) {
-                    Log.w("NetlifyPush", "Push request queue full; inbox record retained")
+                    Log.w("PushBackend", "Push request queue full; inbox record retained")
                 }
             }
-        }.addOnFailureListener { Log.w("NetlifyPush", "Firebase authorization unavailable") }
+        }.addOnFailureListener { Log.w("PushBackend", "Firebase authorization unavailable") }
     }
 }

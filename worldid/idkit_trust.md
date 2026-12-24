@@ -22,7 +22,7 @@ Newton's Lobby uses **Proportional Trust Assurance**: selecting the minimum suff
 - **Server Verification**:
   All IDKit ZK proof responses (`proof`, `merkle_root`, `nullifier_hash`, `credential_type`) are verified in a secure server backend ([`server/gate.js`](../server/gate.js) and [`WorldTrustRepository.kt`](../app/src/main/java/com/example/unilink/trust/WorldTrustRepository.kt)).
 - **On-Chain Settlement**:
-  - Nullifiers are settled on-chain via **Chainlink CRE (Runtime Environment)** smart contracts ([`server/netlify/functions/api.mjs`](../server/netlify/functions/api.mjs)).
+  - Nullifiers are settled on-chain via **Chainlink CRE (Runtime Environment)** smart contracts ([`server/routes/api.mjs`](../server/routes/api.mjs)).
   - Mints verified **`Orb Verified 🌐`** badges on Cloud Firestore and EVM ledgers.
 
 ---

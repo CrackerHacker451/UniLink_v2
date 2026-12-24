@@ -32,7 +32,7 @@ class NotificationRepository {
             db.collection("users").document(receiverUid).collection("notifications").document(notificationId)
                 .set(notification)
                 .addOnSuccessListener {
-                    com.example.unilink.services.NetlifyPushClient.request(receiverUid, notificationId, currentUid)
+                    com.example.unilink.services.PushBackendClient.request(receiverUid, notificationId, currentUid)
                 }
                 .addOnFailureListener { android.util.Log.w("NotificationRepository", "Inbox write failed") }
 
@@ -88,7 +88,7 @@ class NotificationRepository {
             batch.commit().addOnCompleteListener { task ->
                 onComplete(task.isSuccessful)
                 if (task.isSuccessful) pushRefs.forEach { (uid, id) ->
-                    com.example.unilink.services.NetlifyPushClient.request(uid, id, currentUid)
+                    com.example.unilink.services.PushBackendClient.request(uid, id, currentUid)
                 }
             }
         }.addOnFailureListener {
