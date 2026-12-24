@@ -50,7 +50,7 @@ const { onCall, HttpsError } = require("firebase-functions/v2/https");
 
 exports.markHelpfulAnswer = onCall(async (request) => {
   const asker = request.auth?.uid;
-  if (!asker || (request.auth.token.humanVerified !== true && request.auth.token.email_verified !== true)) {
+  if (!asker || request.auth.token.email_verified !== true || !request.auth.token.email || request.auth.token.nstEmail !== request.auth.token.email) {
     throw new HttpsError("permission-denied", "A verified account is required.");
   }
   const { chatId, questionId, answerId } = request.data ?? {};
@@ -101,4 +101,17 @@ exports.markHelpfulAnswer = onCall(async (request) => {
     tx.update(wallet, { uniCoins: balance + 5 });
     return { coins: 5 };
   });
+});
+
+const { beforeUserCreated, beforeUserSignedIn } = require('firebase-functions/v2/identity');
+const { enrolled } = require('./enrollment');
+async function checkStudent(event) {
+  if (!await enrolled(event.data, getFirestore())) {
+    throw new HttpsError('permission-denied', 'Use a verified student account on the Newton roster.');
+  }
+}
+exports.checkStudentRegistration = beforeUserCreated(checkStudent);
+exports.checkStudentLogin = beforeUserSignedIn(async event => {
+  await checkStudent(event);
+  return { sessionClaims: { nstEmail: event.data.email } };
 });

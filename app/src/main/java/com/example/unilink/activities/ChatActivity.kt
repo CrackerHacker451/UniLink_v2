@@ -75,14 +75,14 @@ class ChatActivity : AppCompatActivity() {
             val rid = receiverId ?: ""
             
             if (isProjectSync) {
-                val fileName = "file_${System.currentTimeMillis()}"
-                Toast.makeText(this, "Uploading to Web Team...", Toast.LENGTH_SHORT).show()
-                storageRepository.uploadTeamAttachment(cid, it, fileName) { url ->
-                    if (url != null) {
-                        chatRepository.sendMessage(cid, "📎 Attached File", currentUsername, isGroup, null, isProjectSync = true) {
-                            if (it) Toast.makeText(this, "File Shared!", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                val owner = auth.currentUser?.uid ?: return@let
+                val imageId = db.collection("projects").document(cid).collection("messages").document().id
+                fun result(ok: Boolean) {
+                    if (_binding != null && !ok) Toast.makeText(this, "Could not share photo", Toast.LENGTH_SHORT).show()
+                }
+                storageRepository.uploadProjectImage(cid, owner, imageId, it) { uploaded ->
+                    if (uploaded) chatRepository.sendProjectImage(cid, owner, imageId, currentUsername, ::result)
+                    else result(false)
                 }
                 return@let
             }
@@ -124,6 +124,10 @@ class ChatActivity : AppCompatActivity() {
         isProjectSync = intent.getBooleanExtra("isProjectSync", false)
         val receiverName = intent.getStringExtra("receiverName") ?: intent.getStringExtra("chatName")
 
+        if (!isGroup && !isProjectSync) receiverId?.let { target ->
+            binding.studentSafety.visibility = View.VISIBLE
+            binding.studentSafety.setOnClickListener { StudentSafety.open(this, target) }
+        }
         setupToolbar(receiverName)
         setupRecyclerView()
         originalSendTint = binding.btnSend.backgroundTintList
@@ -141,7 +145,7 @@ class ChatActivity : AppCompatActivity() {
         setupToolbarActions()
         
         chatId?.let { 
-            if (!isProjectSync) chatRepository.markChatAsRead(it)
+            
             com.example.unilink.repository.NotificationRepository().markNotificationsByTargetAsRead(it)
         }
     }
@@ -185,14 +189,14 @@ class ChatActivity : AppCompatActivity() {
         val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMore)
         popup.menu.add("Clear Chat")
         popup.menu.add("Export Chat")
-        popup.menu.add("Block Student")
+        if (!isGroup && !isProjectSync && receiverId != null) popup.menu.add("Report or block")
         popup.menu.add("Change Wallpaper")
 
         popup.setOnMenuItemClickListener { item ->
             when (item.title) {
-                "Block Student" -> {
+                "Report or block" -> {
                     receiverId?.let { rid ->
-                        userRepository.blockUser(rid) { finish() }
+                        StudentSafety.open(this, rid)
                     }
                 }
                 "Change Wallpaper" -> {
@@ -826,9 +830,16 @@ class ChatActivity : AppCompatActivity() {
 
     private fun listenForMessages() {
         chatId?.let { id ->
-            messageListener = chatRepository.listenForMessages(id, isProjectSync) { messages ->
+            messageListener = chatRepository.listenForMessages(id, isProjectSync, null, {
+                if (_binding != null) Toast.makeText(this, "Chat unavailable", Toast.LENGTH_SHORT).show()
+            }) { messages, _, _ ->
                 if (_binding == null) return@listenForMessages
                 visibleChatMessages = messages
+                if (!isProjectSync) auth.currentUser?.uid?.let { viewer ->
+                    chatRepository.markChatAsRead(id, viewer, {
+                        _binding != null && chatId == id && hasWindowFocus()
+                    }) {}
+                }
                 adapter.updateMessages(messages) {
                     if (messages.isNotEmpty()) {
                         binding.rvMessages.post {

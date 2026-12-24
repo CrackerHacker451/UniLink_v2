@@ -149,6 +149,7 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        binding.rlReports.setOnClickListener { ReportInbox(this).open() }
         binding.rlBlockedUsers.setOnClickListener {
             startActivity(Intent(this, BlockedUsersActivity::class.java))
         }
