@@ -64,7 +64,7 @@ jobs:
           retention-days: 14
 
       - name: Build, run debug tests and check lint
-        run: bash .github/scripts/gradle-check.sh :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: bash .github/scripts/gradle-check.sh --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8 -Dsun.zip.disableMemoryMapping=true -Dsun.io.useCanonCaches=false" :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
       - name: Preserve test and lint diagnostics
         if: always()
         uses: actions/upload-artifact@v4

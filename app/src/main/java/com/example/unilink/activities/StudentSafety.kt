@@ -35,7 +35,7 @@ internal object StudentSafety {
                     FirebaseFirestore.getInstance().collection("studentReports").add(mapOf(
                         "target" to target, "reporter" to me, "reason" to detail,
                         "status" to "open", "createdAt" to FieldValue.serverTimestamp()
-                    )).addOnSuccessListener { feedback("Report received for review.") }
+                    )).addOnSuccessListener { feedback("Report received. Track it in Settings → Reports and safety.") }
                       .addOnFailureListener { feedback("Report failed. Please try again.") }
                 }
             }
