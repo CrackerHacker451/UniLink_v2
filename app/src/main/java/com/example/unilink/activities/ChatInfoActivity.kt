@@ -80,7 +80,7 @@ class ChatInfoActivity : AppCompatActivity() {
         }
 
         binding.btnReport.setOnClickListener {
-            Toast.makeText(this, getString(R.string.user_reported), Toast.LENGTH_SHORT).show()
+            userId?.let { StudentSafety.open(this, it, true) }
         }
     }
 }

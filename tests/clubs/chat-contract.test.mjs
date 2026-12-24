@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { where, limit, collection, getDocs, query, orderBy, limitToLast, endBefore, startAt, Timestamp, doc, setDoc, updateDoc, getDoc, writeBatch } from 'firebase/firestore';
+import { serverTimestamp, where, limit, collection, getDocs, query, orderBy, limitToLast, endBefore, startAt, Timestamp, doc, setDoc, updateDoc, getDoc, writeBatch } from 'firebase/firestore';
 
 let env;
-const account = uid => env.authenticatedContext(uid, {humanVerified:true}).firestore();
+const account = uid => env.authenticatedContext(uid, {email:uid+'@example.edu',email_verified:true, nstEmail:uid+'@example.edu', humanVerified:true}).firestore();
 before(async () => {
   env = await initializeTestEnvironment({projectId:'demo-unilink-chat-contract',
     firestore:{rules:readFileSync(new URL('../../firestore.rules', import.meta.url),'utf8')}});
@@ -95,4 +95,25 @@ test('group read changes only the current member badge and never a global seen s
   await assertFails(updateDoc(msg(b,id),{status:'seen'}));
   await assertSucceeds(updateDoc(room(b,id),{'unreadCounts.two':0}));
   assert.equal((await getDoc(room(b,id))).data().unreadCounts.three,1);
+});
+
+test('unapproved accounts, peer location edits, forged reports and blocked DMs fail', async()=>{
+  const a=account('studentA'), b=account('studentB');
+  const profile=db=>doc(db,'users','studentA');
+  const report=db=>doc(db,'studentReports','case1');
+  const unapproved=env.authenticatedContext('guest',{email_verified:true,email:'guest@example.edu'}).firestore();
+  await assertFails(getDoc(profile(unapproved)));
+  await assertFails(getDoc(profile(env.authenticatedContext('changed',{email:'new@example.edu',email_verified:true,nstEmail:'old@example.edu'}).firestore())));
+  await assertSucceeds(setDoc(profile(a),{uid:'studentA',name:'Student',username:'student_a',email:'studentA@example.edu',userType:'Student',isOnline:false,isVip:false,isPremium:false,profileImageUrl:null,uniCoins:100,createdAt:serverTimestamp()}));
+  await assertFails(updateDoc(profile(b),{city:'Fake'}));
+  await assertFails(updateDoc(profile(a),{latitude:1}));
+  await assertSucceeds(updateDoc(profile(a),{bio:'Robotics'}));
+  const incident={reporter:'studentA',target:'studentB',status:'open',reason:'Spam',createdAt:serverTimestamp()};
+  await assertFails(setDoc(report(b),incident));
+  await assertSucceeds(setDoc(report(a),incident));
+  await assertFails(getDoc(report(b)));
+  await assertSucceeds(getDoc(report(env.authenticatedContext('moderator',{nstModerator:true,email:'m@example.edu',email_verified:true,nstEmail:'m@example.edu'}).firestore())));
+  await assertSucceeds(setDoc(room(a,'dmBlock'),{participants:['studentA','studentB'],isGroup:false}));
+  await assertSucceeds(updateDoc(profile(a),{blockedUsers:['studentB']}));
+  await assertFails(setDoc(msg(b,'dmBlock'),{senderId:'studentB',receiverId:'studentA',messageText:'hello'}));
 });

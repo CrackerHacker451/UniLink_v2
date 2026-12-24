@@ -124,6 +124,10 @@ class ChatActivity : AppCompatActivity() {
         isProjectSync = intent.getBooleanExtra("isProjectSync", false)
         val receiverName = intent.getStringExtra("receiverName") ?: intent.getStringExtra("chatName")
 
+        if (!isGroup && !isProjectSync) receiverId?.let { target ->
+            binding.studentSafety.visibility = View.VISIBLE
+            binding.studentSafety.setOnClickListener { StudentSafety.open(this, target) }
+        }
         setupToolbar(receiverName)
         setupRecyclerView()
         originalSendTint = binding.btnSend.backgroundTintList
@@ -185,14 +189,14 @@ class ChatActivity : AppCompatActivity() {
         val popup = androidx.appcompat.widget.PopupMenu(this, binding.btnMore)
         popup.menu.add("Clear Chat")
         popup.menu.add("Export Chat")
-        popup.menu.add("Block Student")
+        if (!isGroup && !isProjectSync && receiverId != null) popup.menu.add("Report or block")
         popup.menu.add("Change Wallpaper")
 
         popup.setOnMenuItemClickListener { item ->
             when (item.title) {
-                "Block Student" -> {
+                "Report or block" -> {
                     receiverId?.let { rid ->
-                        userRepository.blockUser(rid) { finish() }
+                        StudentSafety.open(this, rid)
                     }
                 }
                 "Change Wallpaper" -> {

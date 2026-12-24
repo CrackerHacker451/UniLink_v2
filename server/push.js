@@ -46,6 +46,7 @@ function createPush({ db, auth, appCheck, messaging, requireAppCheck = true, app
     if (!match) return error(401, 'unauthenticated');
     let user;
     try { user = await auth.verifyIdToken(match[1], true); } catch (_) { return error(401, 'unauthenticated'); }
+    if (!user?.email || user.email_verified !== true || user.email !== user.nstEmail) return error(403, 'student_required');
     if (!isId(user?.uid) || user.humanVerified !== true) return error(403, 'human_verification_required');
     if (requireAppCheck) {
       try {

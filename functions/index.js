@@ -102,3 +102,16 @@ exports.markHelpfulAnswer = onCall(async (request) => {
     return { coins: 5 };
   });
 });
+
+const { beforeUserCreated, beforeUserSignedIn, HttpsError } = require('firebase-functions/v2/identity');
+const { enrolled } = require('./enrollment');
+async function checkStudent(event) {
+  if (!await enrolled(event.data, getFirestore())) {
+    throw new HttpsError('permission-denied', 'Use a verified student account on the Newton roster.');
+  }
+}
+exports.checkStudentRegistration = beforeUserCreated(checkStudent);
+exports.checkStudentLogin = beforeUserSignedIn(async event => {
+  await checkStudent(event);
+  return { sessionClaims: { nstEmail: event.data.email } };
+});

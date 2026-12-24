@@ -49,6 +49,13 @@ android {
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
         }
+        create("campusReview") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-campus-review"
+            matchingFallbacks += listOf("release")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

@@ -15,7 +15,7 @@ import com.example.unilink.fragments.MessagesFragment
 import com.example.unilink.fragments.ProjectsFragment
 import com.example.unilink.fragments.SearchFragment
 import com.example.unilink.repository.UserRepository
-import com.example.unilink.utils.LocationHelper
+
 import com.example.unilink.utils.ThemeUtils
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.firebase.auth.FirebaseAuth
@@ -29,18 +29,8 @@ class MainActivity : AppCompatActivity() {
     private var activeFragment: Fragment? = null
     private var appliedThemeName: String = ""
     private var unreadChatListener: com.google.firebase.firestore.ListenerRegistration? = null
-    private var lastLocationRefresh = 0L
-    private var aiDialog: BottomSheetDialog? = null
 
-    private val locationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { permissions ->
-        val granted = (permissions[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) ||
-                      (permissions[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true)
-        if (granted) {
-            fetchAndSaveUserLocation()
-        }
-    }
+    private var aiDialog: BottomSheetDialog? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -72,7 +62,7 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
-        if (auth.currentUser == null) {
+        if (auth.currentUser == null || !StudentSession.allows(auth.currentUser)) {
             startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
             finish()
             return
@@ -128,7 +118,7 @@ class MainActivity : AppCompatActivity() {
             com.example.unilink.agents.HackathonResearcherAgent.startResearchInBackground(this@MainActivity)
         }
         // Application lifecycle owns presence; avoid competing writes during activity transitions.
-        checkAndRequestPermissions()
+
         com.example.unilink.services.FcmService.subscribeToGlobalUpdates()
         refreshFcmTokenOnLaunch()
         checkForAppUpdates()
@@ -203,32 +193,6 @@ class MainActivity : AppCompatActivity() {
         } else if (com.example.unilink.utils.CampusLink.destination(intent) != null) {
             startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
             finish()
-        }
-    }
-
-    private fun checkAndRequestPermissions() {
-        if (!LocationHelper.hasLocationPermission(this)) {
-            locationPermissionLauncher.launch(
-                arrayOf(
-                    android.Manifest.permission.ACCESS_FINE_LOCATION,
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                ),
-            )
-        } else {
-            fetchAndSaveUserLocation()
-        }
-
-    }
-
-    private fun fetchAndSaveUserLocation() {
-        if (!LocationHelper.hasLocationPermission(this)) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (lastLocationRefresh != 0L && now - lastLocationRefresh < 300000L) return
-        lastLocationRefresh = now
-        LocationHelper.getLastLocation(this) { lat, lng, city, state ->
-            if (!isDestroyed && !isFinishing && lat != null && lng != null) {
-                userRepository.updateUserLocation(lat, lng, city, state)
-            }
         }
     }
 
@@ -505,7 +469,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (!::binding.isInitialized) return
         updateBottomNavThemeColors()
-        fetchAndSaveUserLocation()
+
         if (ThemeUtils.checkAndRecreateIfThemeChanged(this, appliedThemeName)) {
             appliedThemeName = ThemeUtils.getSelectedTheme(this)
         }

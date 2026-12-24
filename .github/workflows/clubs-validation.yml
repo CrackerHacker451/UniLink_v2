@@ -44,6 +44,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - run: node --test functions/enrollment.test.js
       - run: python3 tests/android_policy.py
       - run: chmod +x gradlew
       - run: python3 tests/gradle_retry.py
@@ -65,3 +66,11 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Build non-debuggable review APK (temporary test signature)
+        run: bash .github/scripts/gradle-check.sh :app:assembleCampusReview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-review-apk
+          path: app/build/outputs/apk/campusReview/*.apk
+          if-no-files-found: error
+          retention-days: 14
