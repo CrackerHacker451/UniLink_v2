@@ -28,6 +28,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -1013,6 +1017,25 @@ private fun rupees(paise: Long): String = java.text.NumberFormat.getCurrencyInst
         } }, confirmButton = { Button(enabled = !busy && title.trim().length in 3..120 && paise in 1L..100000000L,
             onClick = { save(mapOf("kind" to kind, "title" to title.trim(), "paise" to paise, "note" to note.trim())) }) { Text(if (busy) "Saving…" else "Record") } },
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Cancel") } })
+}
+
+@Composable private fun MembershipCard(clubId: String, clubName: String, uid: String, name: String, role: String, dismiss: () -> Unit) {
+    val bitmap = remember(clubId, uid) {
+        try {
+            val matrix = QRCodeWriter().encode("UNILINK-CLUB-V1|" + clubId + "|" + uid, BarcodeFormat.QR_CODE, 420, 420)
+            val pixels = IntArray(420 * 420) { index -> if ((matrix as com.google.zxing.common.BitMatrix).get(index % 420, index / 420)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+            android.graphics.Bitmap.createBitmap(pixels, 420, 420, android.graphics.Bitmap.Config.ARGB_8888)
+        } catch (_: Exception) { null }
+    }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Membership card") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(clubName, style = MaterialTheme.typography.titleLarge)
+            Text(name, fontWeight = FontWeight.Bold)
+            Text(role.replaceFirstChar { it.uppercase() })
+            if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Club membership QR code", modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+            else Text("QR unavailable")
+            Text("For staff-assisted check-in. Contains your club and account ID; do not share publicly. Not an official university ID or proof of identity.")
+        } }, confirmButton = { TextButton(onClick = dismiss) { Text("Close") } })
 }
 
 @Composable private fun AccessRecordForm(busy: Boolean, canAssignStaff: Boolean, ownUid: String, ownerUid: String, dismiss: () -> Unit, save: (String, String) -> Unit) {

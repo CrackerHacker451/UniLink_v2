@@ -21,7 +21,7 @@ before(async () => {
   });
 });
 after(async()=>{await env?.cleanup()});
-const bucket=(uid,claims={humanVerified:true})=>env.authenticatedContext(uid,claims).storage();
+const bucket=(uid,claims={humanVerified:true})=>env.authenticatedContext(uid, {email:uid+'@example.edu',email_verified:true, ...claims, nstEmail:(claims).email || uid+'@example.edu'}).storage();
 const bytes=new Uint8Array([255,216,255,217]);
 const jpg={contentType:'image/jpeg'};
 

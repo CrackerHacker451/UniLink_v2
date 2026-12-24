@@ -1,9 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Ultra-Clean Midnight Obsidian & Electric Cyan Palette -->
+    <color name="obsidian_bg_start">#030712</color>
+    <color name="obsidian_bg_end">#0B0F19</color>
+    <color name="obsidian_radial_glow">#1A06B6D4</color>
+
+    <color name="frosted_slate_surface">#0F172A</color>
+    <color name="frosted_slate_pressed">#1E293B</color>
+
+    <color name="border_hairline">#1E293B</color>
+    <color name="border_frosted_highlight">#3306B6D4</color>
+    <color name="border_top_highlight">#1AFFFFFF</color>
+
+    <color name="winter_text_primary">#FFFFFF</color>
+    <color name="winter_text_secondary">#94A3B8</color>
+    <color name="winter_text_muted">#64748B</color>
+
+    <color name="ice_blue">#06B6D4</color>
+    <color name="mint_active">#10B981</color>
+    <color name="warm_gold">#F59E0B</color>
+    <color name="soft_frost">#38BDF8</color>
+    <color name="lavender">#A855F7</color>
+
+    <color name="frost_crystal">#1A06B6D4</color>
+    <color name="snowdrift_start">#FFFFFF</color>
+    <color name="snowdrift_mid">#E2E8F0</color>
+    <color name="snowdrift_end">#CBD5E1</color>
+
+    <color name="theme_winter_frost">#38BDF8</color>
+    <color name="theme_winter_accent">#06B6D4</color>
+    <color name="theme_winter_accent_variant">#0284C7</color>
+    <color name="theme_winter_bg">#030712</color>
+    <color name="theme_winter_card">#0F172A</color>
+    <color name="theme_winter_text_primary">#FFFFFF</color>
+    <color name="theme_winter_text_secondary">#94A3B8</color>
+    <color name="theme_winter_input">#1E293B</color>
+    <color name="theme_winter_border">#1E293B</color>
+    <color name="theme_winter_green">#10B981</color>
+
     <!-- UniLink Core Branding -->
     <color name="bg_dark">#030712</color>
     <color name="bg_light">#F8FAFC</color>
-    <color name="bg_card">#111827</color>
+    <color name="bg_card">#0F172A</color>
 
     <color name="pink_brand">#EC4899</color>
     <color name="cyan_brand">#06B6D4</color>
@@ -12,15 +50,15 @@
 
     <!-- Theme 1: Cyber Dark (Midnight Cyan) -->
     <color name="theme_dark_bg">#030712</color>
-    <color name="theme_dark_card">#111827</color>
-    <color name="theme_dark_text_primary">#F9FAFB</color>
-    <color name="theme_dark_text_secondary">#9CA3AF</color>
+    <color name="theme_dark_card">#0F172A</color>
+    <color name="theme_dark_text_primary">#FFFFFF</color>
+    <color name="theme_dark_text_secondary">#94A3B8</color>
     <color name="theme_dark_accent">#06B6D4</color>
-    <color name="theme_dark_accent_variant">#0284C7</color>
-    <color name="theme_dark_border">#1F2937</color>
-    <color name="theme_dark_input">#1F2937</color>
+    <color name="theme_dark_accent_variant">#38BDF8</color>
+    <color name="theme_dark_border">#1E293B</color>
+    <color name="theme_dark_input">#1E293B</color>
 
-    <!-- Theme 2: Crystal Light (Pure White) -->
+    <!-- Theme 2: Crystal Light -->
     <color name="theme_light_bg">#F8FAFC</color>
     <color name="theme_light_card">#FFFFFF</color>
     <color name="theme_light_text_primary">#0F172A</color>
@@ -30,7 +68,7 @@
     <color name="theme_light_border">#E2E8F0</color>
     <color name="theme_light_input">#F1F5F9</color>
 
-    <!-- Theme 3: Emerald Cyber (Mint Green) -->
+    <!-- Theme 3: Emerald Cyber -->
     <color name="theme_teal_bg">#021A17</color>
     <color name="theme_teal_card">#0A2E2A</color>
     <color name="theme_teal_text_primary">#F0FDF4</color>
@@ -40,7 +78,7 @@
     <color name="theme_teal_border">#154843</color>
     <color name="theme_teal_input">#0A2E2A</color>
 
-    <!-- Theme 4: Neon Violet (Indigo Deep) -->
+    <!-- Theme 4: Neon Violet -->
     <color name="theme_indigo_bg">#0B071E</color>
     <color name="theme_indigo_card">#160F38</color>
     <color name="theme_indigo_text_primary">#FAF5FF</color>
@@ -50,7 +88,7 @@
     <color name="theme_indigo_border">#2B1D59</color>
     <color name="theme_indigo_input">#160F38</color>
 
-    <!-- Theme 5: Cyber Rose (Velvet Pink) -->
+    <!-- Theme 5: Cyber Rose -->
     <color name="theme_rose_bg">#180512</color>
     <color name="theme_rose_card">#2C0A22</color>
     <color name="theme_rose_text_primary">#FDF2F8</color>
@@ -60,7 +98,7 @@
     <color name="theme_rose_border">#4A1239</color>
     <color name="theme_rose_input">#2C0A22</color>
 
-    <!-- Theme 6: Flame Amber (Gold Obsidian) -->
+    <!-- Theme 6: Flame Amber -->
     <color name="theme_amber_bg">#170F03</color>
     <color name="theme_amber_card">#2A1B07</color>
     <color name="theme_amber_text_primary">#FFFBEB</color>
@@ -70,38 +108,25 @@
     <color name="theme_amber_border">#4A310C</color>
     <color name="theme_amber_input">#2A1B07</color>
 
-    <!-- Theme 7: Darkz Midnight Main Theme (Darkz Black BG with Grey, White, Lime Green, Wine Red & Midnight Blue) -->
-    <color name="theme_darkz_bg">#000000</color>
-    <color name="theme_darkz_card">#08080A</color>
+    <!-- Theme 7: Darkz Midnight Main Theme -->
+    <color name="theme_darkz_bg">#030712</color>
+    <color name="theme_darkz_card">#0F172A</color>
     <color name="theme_darkz_text_primary">#FFFFFF</color>
     <color name="theme_darkz_text_secondary">#94A3B8</color>
-    <color name="theme_darkz_accent">#84CC16</color> <!-- Lime Green -->
-    <color name="theme_darkz_accent_variant">#9F1239</color> <!-- Wine Red -->
-    <color name="theme_darkz_border">#1E1B4B</color> <!-- Midnight Blue -->
-    <color name="theme_darkz_input">#121216</color>
+    <color name="theme_darkz_accent">#06B6D4</color>
+    <color name="theme_darkz_accent_variant">#38BDF8</color>
+    <color name="theme_darkz_border">#1E293B</color>
+    <color name="theme_darkz_input">#1E293B</color>
 
-    <!-- Theme 8: Dark Olive Midnight (Darkz Black BG with Grey, White, Dark Olive Green #4D7C0F, Wine Red & Midnight Blue) -->
-    <color name="theme_dark_olive_bg">#000000</color>
-    <color name="theme_dark_olive_card">#08080A</color>
+    <!-- Theme 8: Dark Olive Midnight -->
+    <color name="theme_dark_olive_bg">#030712</color>
+    <color name="theme_dark_olive_card">#0F172A</color>
     <color name="theme_dark_olive_text_primary">#FFFFFF</color>
     <color name="theme_dark_olive_text_secondary">#94A3B8</color>
-    <color name="theme_dark_olive_accent">#4D7C0F</color> <!-- Dark Olive Green -->
-    <color name="theme_dark_olive_accent_variant">#9F1239</color> <!-- Wine Red -->
-    <color name="theme_dark_olive_border">#1E1B4B</color> <!-- Midnight Blue -->
-    <color name="theme_dark_olive_input">#121216</color>
-
-    <!-- Theme 9: Rusted Iron Winter Edition (Oxidized Metal + Cold Frost) -->
-    <color name="theme_winter_bg">#120D0B</color>
-    <color name="theme_winter_card">#1C1411</color>
-    <color name="theme_winter_text_primary">#F2ECE8</color>
-    <color name="theme_winter_text_secondary">#B8A59B</color>
-    <color name="theme_winter_accent">#B56A4F</color> <!-- Oxidized Rust -->
-    <color name="theme_winter_accent_variant">#8A533C</color> <!-- Deep Rust -->
-    <color name="theme_winter_border">#5A4338</color> <!-- Rusted Seam -->
-    <color name="theme_winter_input">#261B17</color> <!-- Oxidized Surface 2 -->
-    <color name="theme_winter_frost">#D7C3B7</color> <!-- Champagne Frost -->
-    <color name="theme_winter_ice">#BFD4DA</color> <!-- Cold Frost Ice -->
-    <color name="theme_winter_green">#9DB8B4</color> <!-- Frost Sage -->
+    <color name="theme_dark_olive_accent">#10B981</color>
+    <color name="theme_dark_olive_accent_variant">#059669</color>
+    <color name="theme_dark_olive_border">#1E293B</color>
+    <color name="theme_dark_olive_input">#1E293B</color>
 
     <!-- Status Colors -->
     <color name="status_online">#10B981</color>
@@ -110,28 +135,28 @@
     <color name="status_urgent">#EF4444</color>
 
     <!-- Typography -->
-    <color name="text_main">#F9FAFB</color>
-    <color name="text_sub">#9CA3AF</color>
+    <color name="text_main">#FFFFFF</color>
+    <color name="text_sub">#94A3B8</color>
     <color name="text_white">#FFFFFF</color>
-    <color name="text_grey">#9CA3AF</color>
+    <color name="text_grey">#64748B</color>
 
     <!-- Glassmorphism -->
     <color name="glass_white">#1AFFFFFF</color>
     <color name="glass_white_heavy">#33FFFFFF</color>
-    <color name="glass_border">#1AFFFFFF</color>
+    <color name="glass_border">#1E293B</color>
 
-    <color name="glass_bg_low">#0DFFFFFF</color>
-    <color name="glass_bg_mid">#1AFFFFFF</color>
-    <color name="glass_stroke">#26FFFFFF</color>
+    <color name="glass_bg_low">#0F172A</color>
+    <color name="glass_bg_mid">#1E293B</color>
+    <color name="glass_stroke">#1E293B</color>
 
     <!-- Legacy & System -->
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
     <color name="error">#EF4444</color>
-    <color name="primary_blue">#2563EB</color>
+    <color name="primary_blue">#06B6D4</color>
 
-    <color name="wa_bg_light">#F8F9FA</color>
-    <color name="wa_primary">#2563EB</color>
+    <color name="wa_bg_light">#F8FAFC</color>
+    <color name="wa_primary">#06B6D4</color>
     <color name="wa_secondary">#A855F7</color>
 
     <color name="neon_cyan">#06B6D4</color>
@@ -139,11 +164,10 @@
     <color name="neon_purple">#A855F7</color>
     <color name="neon_orange">#F59E0B</color>
 
-    <!-- Legacy / Required for build -->
     <color name="grey_100">#F1F5F9</color>
     <color name="grey_200">#E2E8F0</color>
     <color name="grad_cyan_start">#06B6D4</color>
-    <color name="grad_cyan_end">#0284C7</color>
+    <color name="grad_cyan_end">#38BDF8</color>
     <color name="grad_pink_start">#EC4899</color>
     <color name="grad_pink_end">#BE185D</color>
     <color name="grad_purple_start">#A855F7</color>
@@ -167,4 +191,5 @@
     <color name="on_background">@color/theme_light_text_primary</color>
     <color name="background">@color/theme_light_bg</color>
     <color name="surface">@color/theme_light_card</color>
+    <color name="theme_winter_ice">#BFD4DA</color> <!-- Cold Frost Ice -->
 </resources>

@@ -34,7 +34,7 @@ function makeDb() {
 function makeAuth(users) {
   return {
     claims: {},
-    async verifyIdToken(t) { if (!users[t]) throw new Error('bad token'); return { uid: users[t] }; },
+    async verifyIdToken(t) { if (!users[t]) throw new Error('bad token'); return { uid: users[t], email:'s@example.edu', nstEmail:'s@example.edu', email_verified:true }; },
     async getUser(uid) { return { uid, customClaims: this.claims[uid] }; },
     async setCustomUserClaims(uid, c) { this.claims[uid] = c; },
   };

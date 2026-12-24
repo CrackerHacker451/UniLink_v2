@@ -1,12 +1,13 @@
 package com.example.unilink.activities
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.example.unilink.databinding.ActivityHackathonsHubBinding
 import com.example.unilink.utils.ThemeUtils
 
@@ -31,22 +32,34 @@ class HackathonsHubActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         binding.btnRsvpEthGlobal.setOnClickListener {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://ethglobal.com"))
-            try { startActivity(intent) } catch (_: Exception) {
-                Toast.makeText(this, "Opening ETHGlobal Mumbai Squad Launcher... 🚀", Toast.LENGTH_SHORT).show()
-                startActivity(Intent(this, CreateTeamActivity::class.java))
+            val intent = Intent(this, CreateTeamActivity::class.java).apply {
+                putExtra("hackathonName", "ETHGlobal Mumbai 2026")
             }
+            Toast.makeText(this, "Joining ETHGlobal Mumbai Squad... 🚀", Toast.LENGTH_SHORT).show()
+            startActivity(intent)
         }
 
         binding.btnRsvpUniai.setOnClickListener {
+            val intent = Intent(this, CreateTeamActivity::class.java).apply {
+                putExtra("hackathonName", "UniAI Smart Campus Hackathon")
+            }
             Toast.makeText(this, "RSVP Registered for UniAI Smart Campus Hackathon! 🤖", Toast.LENGTH_SHORT).show()
+            startActivity(intent)
         }
 
         binding.btnRsvpChainlink.setOnClickListener {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://chain.link/hackathon"))
-            try { startActivity(intent) } catch (_: Exception) {
-                Toast.makeText(this, "RSVP Registered for Chainlink CRE Hackathon! 🔗", Toast.LENGTH_SHORT).show()
+            val intent = Intent(this, CreateTeamActivity::class.java).apply {
+                putExtra("hackathonName", "Chainlink CRE Hackathon")
             }
+            Toast.makeText(this, "Joining Chainlink CRE Hackathon Squad... 🔗", Toast.LENGTH_SHORT).show()
+            startActivity(intent)
+        }
+
+        // Trigger AI Hackathon Research Agent in background to sync database
+        lifecycleScope.launch {
+            try {
+                com.example.unilink.agents.HackathonResearcherAgent.startResearchInBackground(this@HackathonsHubActivity)
+            } catch (_: Exception) {}
         }
 
         binding.etSearchHackathons.addTextChangedListener(object : TextWatcher {

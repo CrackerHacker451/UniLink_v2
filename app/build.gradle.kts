@@ -21,14 +21,14 @@ require(configuredPushOrigin.isEmpty() || validPushOrigin) { "NL_PUSH_BACKEND_OR
 
 android {
     namespace = "com.example.unilink"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.Newtons_Lobby.myapp"
         minSdk = 24
-        targetSdk = 35
-        versionCode = releaseValue("NL_VERSION_CODE")?.toInt() ?: 2
-        versionName = releaseValue("NL_VERSION_NAME") ?: "1.1"
+        targetSdk = 36
+        versionCode = releaseValue("NL_VERSION_CODE")?.toInt() ?: 36
+        versionName = releaseValue("NL_VERSION_NAME") ?: "4.5"
         buildConfigField("String", "PUSH_BACKEND_ORIGIN", "\"$configuredPushOrigin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -49,12 +49,20 @@ android {
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
         }
+        create("campusReview") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-campus-review"
+            matchingFallbacks += listOf("release")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            ndk { debugSymbolLevel = "FULL" }
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("production")
         }
     }
@@ -88,7 +96,7 @@ val verifyProductionRelease = tasks.register("verifyProductionRelease") {
             "Configure NL_RELEASE_STORE_FILE, NL_RELEASE_STORE_PASSWORD, NL_RELEASE_KEY_ALIAS and NL_RELEASE_KEY_PASSWORD."
         }
         check(validPushOrigin) { "Configure NL_PUSH_BACKEND_ORIGIN with the verified production HTTPS origin." }
-        check((releaseValue("NL_VERSION_CODE")?.toIntOrNull() ?: 0) > 2) {
+        check((releaseValue("NL_VERSION_CODE")?.toIntOrNull() ?: 0) > 36) {
             "Set NL_VERSION_CODE above the checked-in version (and above your last published release)."
         }
     }
@@ -112,6 +120,8 @@ dependencies {
     implementation(libs.material)
     implementation(libs.coil)
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.biometric)
     implementation(libs.play.services.maps)

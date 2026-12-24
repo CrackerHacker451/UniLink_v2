@@ -342,7 +342,45 @@
         <item name="materialAlertDialogTheme">@style/Theme.UniLink.Dialog</item>
     </style>
 
-    <!-- Theme 9: Rusted Iron Winter Edition (Oxidized Metal + Cold Frost) -->
+    <!-- Theme 9: Ice Winter (Winter Frosted Obsidian Glassmorphism) -->
+    <style name="Theme.UniLink.IceWinter" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ice_blue</item>
+        <item name="colorPrimaryVariant">@color/soft_frost</item>
+        <item name="colorOnPrimary">@color/obsidian_bg_start</item>
+        <item name="colorSecondary">@color/mint_active</item>
+        <item name="colorSecondaryVariant">@color/lavender</item>
+        <item name="colorOnSecondary">@color/obsidian_bg_start</item>
+        <item name="colorSurface">@color/frosted_slate_surface</item>
+        <item name="colorOnSurface">@color/winter_text_primary</item>
+        <item name="colorSurfaceVariant">@color/frosted_slate_pressed</item>
+        <item name="colorOnSurfaceVariant">@color/winter_text_secondary</item>
+        <item name="colorError">@color/error</item>
+        <item name="colorOnError">@color/white</item>
+
+        <item name="appBackgroundColor">@color/obsidian_bg_start</item>
+        <item name="cardBackgroundColor">@color/frosted_slate_surface</item>
+        <item name="textPrimaryColor">@color/winter_text_primary</item>
+        <item name="textSecondaryColor">@color/winter_text_secondary</item>
+        <item name="accentColor">@color/ice_blue</item>
+        <item name="borderStrokeColor">@color/border_frosted_highlight</item>
+        <item name="inputBackgroundColor">@color/frosted_slate_pressed</item>
+        <item name="bottomNavBackground">@color/frosted_slate_surface</item>
+        <item name="navItemSelectedColor">@color/ice_blue</item>
+        <item name="navItemUnselectedColor">@color/winter_text_muted</item>
+        <item name="tagBackgroundColor">@color/frosted_slate_pressed</item>
+        <item name="tagTextColor">@color/ice_blue</item>
+
+        <item name="android:statusBarColor">@color/obsidian_bg_start</item>
+        <item name="android:windowBackground">@color/obsidian_bg_start</item>
+        <item name="android:textColorPrimary">@color/winter_text_primary</item>
+        <item name="android:textColorSecondary">@color/winter_text_secondary</item>
+        <item name="android:textColorAlertDialogListItem">@color/winter_text_primary</item>
+
+        <item name="alertDialogTheme">@style/Theme.UniLink.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/Theme.UniLink.Dialog</item>
+    </style>
+
+    <!-- Theme 10: Rusted Iron Winter Edition (Oxidized Metal + Cold Frost) -->
     <style name="Theme.UniLink.Winter" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/theme_winter_accent</item>
         <item name="colorPrimaryVariant">@color/theme_winter_accent_variant</item>

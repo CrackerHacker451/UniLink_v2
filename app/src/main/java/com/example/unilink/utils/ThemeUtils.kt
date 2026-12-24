@@ -40,6 +40,7 @@ object ThemeUtils {
     }
 
     fun resolveThemeStyleRes(theme: String): Int = when (theme) {
+        "IceWinter" -> R.style.Theme_UniLink_IceWinter
         "DarkzMidnight" -> R.style.Theme_UniLink_DarkzMidnight
         "DarkOlive" -> R.style.Theme_UniLink_DarkOlive
         "Light" -> R.style.Theme_UniLink_Light

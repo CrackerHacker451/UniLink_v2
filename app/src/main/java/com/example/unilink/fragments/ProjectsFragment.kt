@@ -46,6 +46,12 @@ class ProjectsFragment : Fragment() {
             insets
         }
 
+        binding.btnHackathons.setOnClickListener {
+            startActivity(Intent(requireContext(), com.example.unilink.activities.HackathonsHubActivity::class.java))
+        }
+        binding.btnTeamFormation.setOnClickListener {
+            startActivity(Intent(requireContext(), com.example.unilink.activities.TeamSquadsHubActivity::class.java))
+        }
         setupRecyclerView()
         setupFilters()
         fetchProjects()

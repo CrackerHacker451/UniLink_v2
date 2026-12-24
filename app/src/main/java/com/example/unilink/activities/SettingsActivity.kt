@@ -109,9 +109,9 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.rlSecretUnlock.visibility = android.view.View.GONE
-        binding.rlRoyalAdminPanel.visibility = android.view.View.VISIBLE
+        binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
         binding.rlRoyalAdminPanel.setOnClickListener {
-            showAdminPinDialog()
+            checkAdminAccess(true)
         }
         binding.rlCopyToken.visibility = if (com.example.unilink.BuildConfig.DEBUG) android.view.View.VISIBLE else android.view.View.GONE
 
@@ -149,6 +149,7 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        binding.rlReports.setOnClickListener { ReportInbox(this).open() }
         binding.rlBlockedUsers.setOnClickListener {
             startActivity(Intent(this, BlockedUsersActivity::class.java))
         }
@@ -207,6 +208,13 @@ class SettingsActivity : AppCompatActivity() {
 
         val selectionColor = getColor(R.color.neon_cyan)
         val inactiveColor = android.graphics.Color.TRANSPARENT
+
+        binding.themeIceWinter.apply {
+            root.visibility = android.view.View.VISIBLE
+            viewColor.setBackgroundColor(getColor(R.color.ice_blue))
+            cardThemeColor.strokeColor = if (activeTheme == "IceWinter") selectionColor else inactiveColor
+            root.setOnClickListener { applyThemeAndRestart("IceWinter") }
+        }
 
         binding.themeCyber.apply {
             root.visibility = android.view.View.VISIBLE
@@ -289,28 +297,26 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::binding.isInitialized) return
-        binding.rlRoyalAdminPanel.visibility = android.view.View.VISIBLE
+        binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
+        checkAdminAccess(false)
     }
 
-    private fun showAdminPinDialog() {
-        val input = android.widget.EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = "Enter Admin PIN (051008)"
-            setPadding(48, 32, 48, 32)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("👑 Admin Access PIN Required")
-            .setView(input)
-            .setPositiveButton("Verify") { _, _ ->
-                val pin = input.text.toString().trim()
-                if (pin == "051008") {
-                    startActivity(Intent(this, AdminDashboardActivity::class.java))
-                } else {
-                    Toast.makeText(this, "Incorrect Admin PIN", Toast.LENGTH_SHORT).show()
-                }
+    private fun checkAdminAccess(open: Boolean) {
+        val account = auth.currentUser ?: return
+        if (!StudentSession.allows(account)) return
+        binding.rlRoyalAdminPanel.isEnabled = false
+        com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            .collection("users").document(account.uid)
+            .get(com.google.firebase.firestore.Source.SERVER)
+            .addOnCompleteListener(this) { result ->
+                if (isFinishing || isDestroyed) return@addOnCompleteListener
+                val allowed = result.isSuccessful && auth.currentUser === account &&
+                    StudentSession.allows(account) && result.result.data?.get("isAdmin") == true
+                binding.rlRoyalAdminPanel.visibility =
+                    if (allowed) android.view.View.VISIBLE else android.view.View.GONE
+                binding.rlRoyalAdminPanel.isEnabled = allowed
+                if (open && allowed) startActivity(Intent(this, AdminDashboardActivity::class.java))
             }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun loadPreferences() {

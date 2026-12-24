@@ -48,7 +48,8 @@ function createGate({ db, auth, appCheck, fetchFn, signRequest, hashSignal, Null
     const h = (req.headers && (req.headers.authorization || req.headers.Authorization)) || '';
     const m = typeof h === 'string' && /^Bearer ([^\s]+)$/.exec(h);
     if (!m) return null;
-    try { return (await auth.verifyIdToken(m[1])).uid; } catch (_) { return null; }
+    try { const t = await auth.verifyIdToken(m[1], true);
+      return t.email_verified === true && t.email && t.email === t.nstEmail ? t.uid : null; } catch (_) { return null; }
   }
 
   async function loadPairing(pairingId) {

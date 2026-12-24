@@ -61,7 +61,7 @@ class SplashActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@postDelayed
 
             val currentUser = auth.currentUser
-            if (currentUser != null) {
+            if (StudentSession.allows(currentUser)) {
                 if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) {
                     showBiometricPromptForLock()
                 } else {

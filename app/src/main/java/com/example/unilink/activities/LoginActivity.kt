@@ -1,6 +1,8 @@
 package com.example.unilink.activities
 
 import android.content.Intent
+import android.app.Activity
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -37,6 +39,45 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var credentialManager: CredentialManager
     private var isLoading = false
 
+    private val legacyGoogleSignInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val task = com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                val account = task.getResult(com.google.android.gms.common.api.ApiException::class.java)
+                val idTokenString: String? = account.idToken
+                if (!idTokenString.isNullOrBlank()) {
+                    showLoading(show = true, status = "Authenticating with Firebase…")
+                    auth.signInWithCredential(GoogleAuthProvider.getCredential(idTokenString, null))
+                        .addOnCompleteListener(this) { authTask ->
+                            if (authTask.isSuccessful) handleUserSync()
+                            else loginFailure("Firebase authentication failed. Check your connection.")
+                        }
+                } else {
+                    loginFailure("Google Sign-In token missing. Please try again.")
+                }
+            } catch (e: Exception) {
+                loginFailure("Google sign-in failed. Check your account and connection.")
+            }
+        } else {
+            showLoading(show = false)
+        }
+    }
+
+    private fun fallbackLegacyGoogleSignIn() {
+        if (isDestroyed || isFinishing) return
+        try {
+            val options = com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
+                com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN
+            ).requestIdToken(getString(R.string.default_web_client_id)).requestEmail().build()
+            val client = com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, options)
+            legacyGoogleSignInLauncher.launch(client.signInIntent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            loginFailure("Google sign-in is unavailable. Update Google Play services.")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         try { ThemeUtils.applyTheme(this) } catch (_: Exception) {}
         super.onCreate(savedInstanceState)
@@ -45,7 +86,11 @@ class LoginActivity : AppCompatActivity() {
 
         credentialManager = CredentialManager.create(this)
 
+        binding.btnPreview.setOnClickListener { CampusPreview.show(this) }
+        binding.btnNewtonLogin.visibility = View.GONE
+        binding.tvLoginDesc.text = "Sign in with your verified Newton student Google account."
         setupListeners()
+        if (auth.currentUser != null) handleUserSync()
         runEntryAnimations()
 
     }
@@ -56,51 +101,6 @@ class LoginActivity : AppCompatActivity() {
             signInWithGoogle()
         }
 
-        binding.btnNewtonLogin.setOnClickListener {
-            HapticUtils.playSelection(it)
-            showNewtonLoginDialog()
-        }
-    }
-
-    private fun showNewtonLoginDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_newton_login, null)
-        val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername)
-        val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword)
-
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setView(dialogView)
-            .setPositiveButton(R.string.shared_account_sign_in) { _, _ ->
-                val username = etUsername.text.toString().trim()
-                val password = etPassword.text.toString()
-                if (username.isNotEmpty() && password.isNotEmpty()) {
-                    signInWithNewton(username, password)
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton(R.string.shared_account_create) { _, _ ->
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://newtonslobby.com/#signup")))
-                } catch (_: android.content.ActivityNotFoundException) {
-                    Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
-                }
-            }
-            .show()
-    }
-
-    private fun signInWithNewton(username: String, password: String) {
-        if (isLoading) return
-        val email = if ('@' in username) username else "$username@nl-lobby.app"
-        showLoading(show = true, status = "Verifying with Newton's Lobby...")
-        
-        auth.signInWithEmailAndPassword(email, password)
-            .addOnCompleteListener { task ->
-                if (task.isSuccessful) {
-                    handleUserSync()
-                } else {
-                    showLoading(show = false)
-                    Toast.makeText(this, R.string.shared_account_login_failed, Toast.LENGTH_LONG).show()
-                }
-            }
     }
 
     private fun runEntryAnimations() {
@@ -120,7 +120,7 @@ class LoginActivity : AppCompatActivity() {
             if (availability.isUserResolvableError(status)) {
                 availability.getErrorDialog(this, status, 9001)?.show()
             } else {
-                Toast.makeText(this, "Google Play services is unavailable. Use Newton Login or update your device.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Google Play services is unavailable. Update Google Play services.", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -148,12 +148,13 @@ class LoginActivity : AppCompatActivity() {
                 if (token.isBlank()) throw IllegalStateException("Missing Google ID token")
                 showLoading(true, "Authenticating with Firebase…")
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null))
-                    .addOnCompleteListener(this@LoginActivity) { task ->
+                    .addOnCompleteListener { task ->
+                        if (isFinishing || isDestroyed) return@addOnCompleteListener
                         if (task.isSuccessful) handleUserSync()
                         else {
                             Log.w("LoginActivity", "Firebase sign-in failed: " +
                                 (task.exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode)
-                            loginFailure("Google authentication failed. Check your connection or contact the app administrator.")
+                            loginFailure("Check your connection and use a verified Google account on the Newton student roster.")
                         }
                     }
             } catch (e: CancellationException) {
@@ -161,16 +162,16 @@ class LoginActivity : AppCompatActivity() {
             } catch (e: GetCredentialCancellationException) {
                 // Do not retry automatically; cancellation also occurs with misconfigured OAuth.
                 Log.w("LoginActivity", "Google credential cancelled: " + e.type)
-                loginFailure("Google sign-in was cancelled. Tap Google to try again, or use Newton Login.")
+                loginFailure("Google sign-in was cancelled. Tap Google to try again.")
             } catch (e: NoCredentialException) {
                 Log.w("LoginActivity", "No Google credential: " + e.type)
                 loginFailure("No Google account is available. Add or reauthenticate an account in Android Settings.")
             } catch (e: GetCredentialProviderConfigurationException) {
                 Log.w("LoginActivity", "Google credential provider configuration: " + e.type)
-                loginFailure("Google sign-in provider unavailable. Update Google Play services and try again.")
+                fallbackLegacyGoogleSignIn()
             } catch (e: GetCredentialUnsupportedException) {
                 Log.w("LoginActivity", "Google credential unsupported: " + e.type)
-                loginFailure("Google sign-in is unsupported on this device. Use Newton Login.")
+                fallbackLegacyGoogleSignIn()
             } catch (e: GetCredentialException) {
                 Log.w("LoginActivity", "Google credential error: " + e.type)
                 loginFailure("Google sign-in unavailable. Check Google Play services, your account and connection.")
@@ -190,6 +191,17 @@ class LoginActivity : AppCompatActivity() {
     private fun handleUserSync() {
         if (isFinishing || isDestroyed) return
         val user = auth.currentUser ?: return loginFailure("Sign-in session expired. Please try again.")
+        showLoading(true, "Checking student access…")
+        StudentSession.verify(user) { approved ->
+            if (isFinishing || isDestroyed || auth.currentUser?.uid != user.uid) return@verify
+            if (!approved) {
+                auth.signOut()
+                loginFailure("Could not verify your Newton student account. Check your network or contact the campus team.")
+            } else syncApproved(user)
+        }
+    }
+
+    private fun syncApproved(user: com.google.firebase.auth.FirebaseUser) {
         val uid = user.uid
         val email = user.email.orEmpty()
         if (email.isBlank()) {
@@ -219,7 +231,7 @@ class LoginActivity : AppCompatActivity() {
                 ))
                 true
             }
-        }.addOnCompleteListener(this) { task ->
+        }.addOnCompleteListener { task ->
             if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
             if (!task.isSuccessful) {
                 Log.w("LoginActivity", "Campus profile sync failed: " +
@@ -230,7 +242,7 @@ class LoginActivity : AppCompatActivity() {
             }
             showLoading(false)
             if (task.result == true) {
-                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, ProfileSetupActivity::class.java)))
+                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, ProfileSetupActivity::class.java).putExtra("firstSetup", true)))
                 finish()
             } else {
                 navigateToMain()
@@ -240,6 +252,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun showLoading(show: Boolean, status: String = "Syncing...") {
         this.isLoading = show
+        binding.btnPreview.isEnabled = !show
         binding.btnGoogleLogin.isEnabled = !show
         binding.btnNewtonLogin.isEnabled = !show
         binding.loadingOverlay.animate().cancel()

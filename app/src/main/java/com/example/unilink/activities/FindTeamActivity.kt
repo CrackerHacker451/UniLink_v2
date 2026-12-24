@@ -2,7 +2,6 @@ package com.example.unilink.activities
 
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
