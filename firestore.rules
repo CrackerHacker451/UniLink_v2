@@ -38,19 +38,21 @@ service cloud.firestore {
     // Helper Functions
     // ===============================================================
 
-    // Signed in with Firebase Auth (NOT necessarily a verified human).
+    // Only the blocking sign-in hook issues an email-bound student session.
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('nstEmail','') != '' &&
+        request.auth.token.nstEmail == request.auth.token.get('email','');
     }
 
     // HUMAN GATE: only users whose token carries the `humanVerified` custom claim.
     function isHumanVerified() {
-      return request.auth != null && request.auth.token.get('humanVerified', false) == true;
+      return isSignedIn() && request.auth.token.get('humanVerified', false) == true;
     }
 
     // Core authentication: any signed in user can access core app features (Login, Chat, Projects, Profile).
     function isAuthenticated() {
-      return request.auth != null;
+      return isSignedIn();
     }
 
     // Fields only the server may write (World ID results).
@@ -149,11 +151,30 @@ service cloud.firestore {
     }
 
     // User Profiles & Notifications
+    match /studentReports/{id} {
+      allow create: if isSignedIn() &&
+        request.resource.data.keys().hasOnly(['reporter','target','reason','status','createdAt']) &&
+        request.resource.data.reporter == request.auth.uid &&
+        request.resource.data.target != request.auth.uid &&
+        isValidString('target', 1, 128) && isValidString('reason', 1, 500) &&
+        request.resource.data.status == 'open' && request.resource.data.createdAt == request.time;
+      allow read: if isSignedIn() && (resource.data.reporter == request.auth.uid ||
+        request.auth.token.get('nstModerator',false) == true);
+      allow update: if isSignedIn() && request.auth.token.get('nstModerator',false) == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        resource.data.reporter != request.auth.uid && resource.data.target != request.auth.uid &&
+        ((resource.data.status == 'open' && request.resource.data.status == 'reviewing') ||
+         (resource.data.status == 'reviewing' && request.resource.data.status == 'closed'));
+    }
+
     match /users/{userId} {
       // Verified humans can read profiles; anyone signed in can read their own (needed to finish sign-up).
       allow read: if isAuthenticated() || isOwner(userId);
 
       allow create: if (isOwner(userId) || isAdmin()) &&
+                       request.resource.data.uid == userId &&
+                       (isAdmin() || request.resource.data.email == request.auth.token.email) &&
+                       request.resource.data.get('latitude',null) == null && request.resource.data.get('longitude',null) == null &&
                        !request.resource.data.keys().hasAny(worldFields()) &&
                        hasRequiredFields(['uid', 'name', 'username', 'email', 'userType', 'isOnline', 'uniCoins', 'createdAt']) &&
                        isValidUserData(request.resource.data) &&
@@ -165,14 +186,17 @@ service cloud.firestore {
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(worldFields()) &&
                        isValidUserData(request.resource.data) &&
                        uidNotModified() &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || isAdmin()) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['latitude','longitude']) ||
+                         (request.resource.data.get('latitude',null) == null && request.resource.data.get('longitude',null) == null)) &&
                        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin','isBanned']) || isAdmin()) &&
                        (!('userType' in request.resource.data) || request.resource.data.userType == resource.data.get('userType', 'Student') || isAdmin());
 
-      // Allow authenticated peers to update social links, vouches, location sync & FCM tokens with field-level restriction
+      // Allow authenticated peers to update social links and vouches with field-level restriction
       allow update: if isAuthenticated() &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                          'linked', 'linkers', 'linkCount', 'vouchCount', 'skillVouches',
-                         'profileViews', 'latitude', 'longitude', 'city', 'state', 'status', 'isLookingForRandomMatch', 'lastSeenTimestamp'
+                         'profileViews'
                        ]);
 
       // Notifications Sub-collection
@@ -230,6 +254,15 @@ service cloud.firestore {
     }
 
     // Direct Chats & Group Chats
+    function permitsContact(uid, other) {
+      let path = /databases/$(database)/documents/users/$(uid);
+      return !exists(path) || !(other in get(path).data.get('blockedUsers', []));
+    }
+    function contactAllowed(d) {
+      let ids = d.participants;
+      return (d.get('isGroup',false) && ids.size() > 2) ||
+        (ids.size() == 2 && permitsContact(ids[0],ids[1]) && permitsContact(ids[1],ids[0]));
+    }
     match /chats/{chatId} {
       allow read: if isAuthenticated() && (isParticipant(resource.data) || isAdmin());
       // Preserve membership on ordinary message/typing/unread updates.
@@ -241,7 +274,7 @@ service cloud.firestore {
 
       allow create: if isAuthenticated() &&
                        ('participants' in request.resource.data) &&
-                       request.resource.data.participants.size() >= 2 &&
+                       request.resource.data.participants.size() >= 2 && contactAllowed(request.resource.data) &&
                        (request.auth.uid in request.resource.data.participants || isAdmin());
 
       match /messages/{messageId} {
@@ -249,13 +282,19 @@ service cloud.firestore {
 
         allow create: if isAuthenticated() &&
                          (isParticipant(getAfter(/databases/$(database)/documents/chats/$(chatId)).data) || isAdmin()) &&
-                         isValidMessageData(request.resource.data);
+                         contactAllowed(getAfter(/databases/$(database)/documents/chats/$(chatId)).data) &&
+                         isValidMessageData(request.resource.data) &&
+                         (!('helpfulEligible' in request.resource.data) ||
+                           (request.resource.data.helpfulEligible == true &&
+                            request.resource.data.type == 'doubt' &&
+                            request.resource.data.timestamp == request.time));
 
         allow update: if isAuthenticated() && (
           isAdmin() ||
           (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
            resource.data.senderId == request.auth.uid &&
            request.resource.data.senderId == resource.data.senderId &&
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['type','replyToId','helpfulEligible','timestamp']) &&
            request.resource.data.get('receiverId', '') == resource.data.get('receiverId', '')) ||
           (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
            get(/databases/$(database)/documents/chats/$(chatId)).data.get('isGroup', false) == false &&
@@ -388,8 +427,8 @@ service cloud.firestore {
     }
 
     match /campusEvents/{eventId} {
-      allow get: if resource.data.published == true;
-      allow list: if resource.data.published == true && request.query.limit <= 150;
+      allow get: if isSignedIn() && resource.data.published == true;
+      allow list: if isSignedIn() && resource.data.published == true && request.query.limit <= 150;
     }
 
     // Web Compatibility Teams (Newton's Lobby)

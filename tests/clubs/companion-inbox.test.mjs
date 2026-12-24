@@ -15,7 +15,7 @@ before(async()=>{
  });
 });
 after(async()=>{await env?.cleanup()});
-const db=uid=>env.authenticatedContext(uid,{email_verified:true}).firestore();
+const db=uid=>env.authenticatedContext(uid, {email:uid+'@example.edu',email_verified:true, nstEmail:uid+'@example.edu'}).firestore();
 test('web inbox lists own notifications and only marks own read status',async()=>{
  const a=db('alice'),c=db('carol');
  const n=doc(a,'users','alice','notifications','n1');

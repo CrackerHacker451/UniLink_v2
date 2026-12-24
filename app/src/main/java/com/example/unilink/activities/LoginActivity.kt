@@ -45,77 +45,21 @@ class LoginActivity : AppCompatActivity() {
 
         credentialManager = CredentialManager.create(this)
 
+        binding.btnPreview.setOnClickListener { CampusPreview.show(this) }
+        binding.btnNewtonLogin.visibility = View.GONE
+        binding.tvLoginDesc.text = "Sign in with your verified Newton student Google account."
         setupListeners()
+        if (auth.currentUser != null) handleUserSync()
         runEntryAnimations()
-        if (savedInstanceState != null && auth.currentUser != null) handleUserSync()
 
     }
 
     private fun setupListeners() {
-        binding.btnPreview.setOnClickListener { CampusPreview.show(this) }
         binding.btnGoogleLogin.setOnClickListener {
             HapticUtils.playSelection(it)
             signInWithGoogle()
         }
 
-        binding.btnNewtonLogin.setOnClickListener {
-            HapticUtils.playSelection(it)
-            showNewtonLoginDialog()
-        }
-    }
-
-    private fun showNewtonLoginDialog() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_newton_login, null)
-        val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername)
-        val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword)
-
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setView(dialogView)
-            .setPositiveButton(R.string.shared_account_sign_in, null)
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton(R.string.shared_account_create) { _, _ ->
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://newtonslobby.com/#signup")))
-                } catch (_: android.content.ActivityNotFoundException) {
-                    Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
-                }
-            }
-            .show()
-        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            val username = etUsername.text.toString().trim()
-            val password = etPassword.text.toString()
-            when {
-                username.isEmpty() -> {
-                    etUsername.error = getString(R.string.enter_login_name)
-                    etUsername.requestFocus()
-                }
-                password.isEmpty() -> {
-                    etPassword.error = getString(R.string.enter_login_password)
-                    etPassword.requestFocus()
-                }
-                else -> {
-                    dialog.dismiss()
-                    signInWithNewton(username, password)
-                }
-            }
-        }
-    }
-
-    private fun signInWithNewton(username: String, password: String) {
-        if (isLoading) return
-        val email = if ('@' in username) username else "$username@nl-lobby.app"
-        showLoading(show = true, status = "Verifying with Newton's Lobby...")
-        
-        auth.signInWithEmailAndPassword(email, password)
-            .addOnCompleteListener { task ->
-                if (isFinishing || isDestroyed) return@addOnCompleteListener
-                if (task.isSuccessful) {
-                    handleUserSync()
-                } else {
-                    showLoading(show = false)
-                    Toast.makeText(this, R.string.shared_account_login_failed, Toast.LENGTH_LONG).show()
-                }
-            }
     }
 
     private fun runEntryAnimations() {
@@ -135,7 +79,7 @@ class LoginActivity : AppCompatActivity() {
             if (availability.isUserResolvableError(status)) {
                 availability.getErrorDialog(this, status, 9001)?.show()
             } else {
-                Toast.makeText(this, "Google Play services is unavailable. Use Newton Login or update your device.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Google Play services is unavailable. Update Google Play services.", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -169,7 +113,7 @@ class LoginActivity : AppCompatActivity() {
                         else {
                             Log.w("LoginActivity", "Firebase sign-in failed: " +
                                 (task.exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode)
-                            loginFailure("Google authentication failed. Check your connection or contact the app administrator.")
+                            loginFailure("Check your connection and use a verified Google account on the Newton student roster.")
                         }
                     }
             } catch (e: CancellationException) {
@@ -177,7 +121,7 @@ class LoginActivity : AppCompatActivity() {
             } catch (e: GetCredentialCancellationException) {
                 // Do not retry automatically; cancellation also occurs with misconfigured OAuth.
                 Log.w("LoginActivity", "Google credential cancelled: " + e.type)
-                loginFailure("Google sign-in was cancelled. Tap Google to try again, or use Newton Login.")
+                loginFailure("Google sign-in was cancelled. Tap Google to try again.")
             } catch (e: NoCredentialException) {
                 Log.w("LoginActivity", "No Google credential: " + e.type)
                 loginFailure("No Google account is available. Add or reauthenticate an account in Android Settings.")
@@ -186,7 +130,7 @@ class LoginActivity : AppCompatActivity() {
                 loginFailure("Google sign-in provider unavailable. Update Google Play services and try again.")
             } catch (e: GetCredentialUnsupportedException) {
                 Log.w("LoginActivity", "Google credential unsupported: " + e.type)
-                loginFailure("Google sign-in is unsupported on this device. Use Newton Login.")
+                loginFailure("Google sign-in is unsupported on this device. Update Google Play services.")
             } catch (e: GetCredentialException) {
                 Log.w("LoginActivity", "Google credential error: " + e.type)
                 loginFailure("Google sign-in unavailable. Check Google Play services, your account and connection.")
@@ -206,6 +150,17 @@ class LoginActivity : AppCompatActivity() {
     private fun handleUserSync() {
         if (isFinishing || isDestroyed) return
         val user = auth.currentUser ?: return loginFailure("Sign-in session expired. Please try again.")
+        showLoading(true, "Checking student access…")
+        StudentSession.verify(user) { approved ->
+            if (isFinishing || isDestroyed || auth.currentUser?.uid != user.uid) return@verify
+            if (!approved) {
+                auth.signOut()
+                loginFailure("Could not verify your Newton student account. Check your network or contact the campus team.")
+            } else syncApproved(user)
+        }
+    }
+
+    private fun syncApproved(user: com.google.firebase.auth.FirebaseUser) {
         val uid = user.uid
         val email = user.email.orEmpty()
         if (email.isBlank()) {
@@ -236,11 +191,7 @@ class LoginActivity : AppCompatActivity() {
                 true
             }
         }.addOnCompleteListener { task ->
-            if (isFinishing || isDestroyed) return@addOnCompleteListener
-            if (auth.currentUser?.uid != uid) {
-                loginFailure("Account changed. Please sign in again.")
-                return@addOnCompleteListener
-            }
+            if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
             if (!task.isSuccessful) {
                 Log.w("LoginActivity", "Campus profile sync failed: " +
                     (task.exception as? com.google.firebase.firestore.FirebaseFirestoreException)?.code)
@@ -250,7 +201,7 @@ class LoginActivity : AppCompatActivity() {
             }
             showLoading(false)
             if (task.result == true) {
-                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, ProfileSetupActivity::class.java)))
+                startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, ProfileSetupActivity::class.java).putExtra("firstSetup", true)))
                 finish()
             } else {
                 navigateToMain()

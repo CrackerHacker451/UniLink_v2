@@ -69,7 +69,11 @@ class ProfileActivity : AppCompatActivity() {
             binding.cardFeaturesHub.visibility = View.GONE
             binding.btnSettings.visibility = View.GONE
             binding.llProfileActions.visibility = View.VISIBLE
-            currentUid?.let { observeOtherProfile(it) }
+            currentUid?.let { target ->
+                binding.studentSafety.visibility = View.VISIBLE
+                binding.studentSafety.setOnClickListener { StudentSafety.open(this, target) }
+                observeOtherProfile(target)
+            }
         }
 
         setupClickListeners()

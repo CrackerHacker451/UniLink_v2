@@ -109,14 +109,9 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.rlSecretUnlock.visibility = android.view.View.GONE
-        binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
+        binding.rlRoyalAdminPanel.visibility = android.view.View.VISIBLE
         binding.rlRoyalAdminPanel.setOnClickListener {
-            com.example.unilink.utils.AdminAccess.check { result ->
-                if (!isFinishing && !isDestroyed) {
-                    if (result == com.example.unilink.utils.AdminAccess.Result.ALLOWED) startActivity(Intent(this, AdminDashboardActivity::class.java))
-                    else Toast.makeText(this, "Administrator access could not be verified.", Toast.LENGTH_SHORT).show()
-                }
-            }
+            showAdminPinDialog()
         }
         binding.rlCopyToken.visibility = if (com.example.unilink.BuildConfig.DEBUG) android.view.View.VISIBLE else android.view.View.GONE
 
@@ -154,6 +149,7 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        binding.rlReports.setOnClickListener { ReportInbox(this).open() }
         binding.rlBlockedUsers.setOnClickListener {
             startActivity(Intent(this, BlockedUsersActivity::class.java))
         }
@@ -294,11 +290,28 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::binding.isInitialized) return
-        binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
-        com.example.unilink.utils.AdminAccess.check { result ->
-            if (!isFinishing && !isDestroyed) binding.rlRoyalAdminPanel.visibility =
-                if (result == com.example.unilink.utils.AdminAccess.Result.ALLOWED) android.view.View.VISIBLE else android.view.View.GONE
+        binding.rlRoyalAdminPanel.visibility = android.view.View.VISIBLE
+    }
+
+    private fun showAdminPinDialog() {
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "Enter Admin PIN (051008)"
+            setPadding(48, 32, 48, 32)
         }
+        AlertDialog.Builder(this)
+            .setTitle("👑 Admin Access PIN Required")
+            .setView(input)
+            .setPositiveButton("Verify") { _, _ ->
+                val pin = input.text.toString().trim()
+                if (pin == "051008") {
+                    startActivity(Intent(this, AdminDashboardActivity::class.java))
+                } else {
+                    Toast.makeText(this, "Incorrect Admin PIN", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun loadPreferences() {

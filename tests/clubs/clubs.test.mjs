@@ -5,7 +5,7 @@ import { collection, collectionGroup, doc, getDoc, getDocs, query, where, setDoc
 
 let env;
 const clubPath = 'clubs/test-club';
-const db = (uid, claims = {}) => env.authenticatedContext(uid, claims).firestore();
+const db = (uid, claims = {}) => env.authenticatedContext(uid, {email:uid+'@example.edu',email_verified:true, ...claims, nstEmail:(claims).email || uid+'@example.edu'}).firestore();
 const stamp = uid => ({ updatedBy: uid, updatedAt: serverTimestamp() });
 const club = (uid = 'owner') => ({ name: 'Robotics Club', description: 'Build robots together', category: 'Technology', campus: 'Test campus',
   ownerUid: uid, status: 'pending', joinPolicy: 'approval', reviewNote: '', createdAt: serverTimestamp(), ...stamp(uid) });
