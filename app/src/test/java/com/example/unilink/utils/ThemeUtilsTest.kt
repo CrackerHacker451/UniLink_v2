@@ -21,6 +21,7 @@ class ThemeUtilsTest {
 
     @Test
     fun winterThemeResolvesWinterStyle() {
+        assertEquals(R.style.Theme_UniLink_IceWinter, ThemeUtils.resolveThemeStyleRes("IceWinter"))
         assertEquals("Winter", ThemeUtils.THEME_WINTER)
         assertEquals(R.style.Theme_UniLink_Winter, ThemeUtils.resolveThemeStyleRes(ThemeUtils.THEME_WINTER))
         assertEquals(R.style.Theme_UniLink_DarkzMidnight, ThemeUtils.resolveThemeStyleRes("Unknown"))

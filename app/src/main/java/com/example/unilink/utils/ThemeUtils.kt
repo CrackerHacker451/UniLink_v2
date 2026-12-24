@@ -50,7 +50,7 @@ object ThemeUtils {
         "Amber" -> R.style.Theme_UniLink_Amber
         THEME_WINTER -> R.style.Theme_UniLink_Winter
         THEME_GLACIER -> R.style.Theme_UniLink_GlacierFrost
-        else -> R.style.Theme_UniLink_IceWinter
+        else -> R.style.Theme_UniLink_DarkzMidnight
     }
 
     fun isDarkThemeName(theme: String): Boolean = theme != "Light"
