@@ -5,7 +5,7 @@ import { writeBatch, deleteDoc, arrayRemove, arrayUnion, doc, getDoc, serverTime
 
 let env;
 const account = (uid, claims = { email_verified: true }) => env.authenticatedContext(uid, {
-  name: uid, ...claims
+  name: uid, email: uid+'@example.edu', email_verified:true, nstEmail: Object.keys(claims).length ? uid+'@example.edu' : '', ...claims
 }).firestore();
 const project = (db, id) => doc(db, 'projects', id);
 const details = (id, uid, source) => ({

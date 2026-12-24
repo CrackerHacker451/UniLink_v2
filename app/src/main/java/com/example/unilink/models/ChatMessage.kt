@@ -29,6 +29,7 @@ data class ChatMessage(
     
     var doubtReward: Int? = null,
     var isDoubtResolved: Boolean = false,
+    var helpfulEligible: Boolean = false,
     var isEdited: Boolean = false,
     
     var uniCoinAmount: Int? = null,

@@ -8,8 +8,6 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -75,7 +73,7 @@
         <activity android:name=".activities.CreatePostActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.SettingsActivity" android:exported="false" />
         <activity android:name=".activities.AdminDashboardActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".activities.ClubsActivity" android:exported="true" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".activities.ClubsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.BlockedUsersActivity" />
         <activity android:name=".activities.ChatInfoActivity" />
         <activity android:name=".activities.FindTeamActivity" android:exported="false" />

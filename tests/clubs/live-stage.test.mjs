@@ -5,7 +5,7 @@ import { doc,setDoc,updateDoc,getDoc,serverTimestamp,collection,query,where,getD
 let env;
 before(async()=>{env=await initializeTestEnvironment({projectId:'demo-unilink-live-stage',firestore:{rules:readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8')}});await env.clearFirestore()});
 after(async()=>{await env?.cleanup()});
-const db=uid=>env.authenticatedContext(uid).firestore();
+const db=uid=>env.authenticatedContext(uid, {email:uid+'@example.edu',email_verified:true, nstEmail:uid+'@example.edu'}).firestore();
 const attempt='12345678-1234-1234-1234-123456789012';
 const stage=(d)=>doc(d,'live_streams','pilot');
 const session=(d)=>doc(d,'live_streams','pilot','sessions','viewer');

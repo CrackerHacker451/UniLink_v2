@@ -555,6 +555,9 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <Button android:id="@+id/studentSafety" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="48dp"
+            android:text="Report or block" android:textAllCaps="false" android:visibility="gone" />
             <!-- Actions for others -->
             <LinearLayout
                 android:id="@+id/llProfileActions"

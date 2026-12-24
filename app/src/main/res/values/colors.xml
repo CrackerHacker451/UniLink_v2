@@ -191,4 +191,5 @@
     <color name="on_background">@color/theme_light_text_primary</color>
     <color name="background">@color/theme_light_bg</color>
     <color name="surface">@color/theme_light_card</color>
+    <color name="theme_winter_ice">#BFD4DA</color> <!-- Cold Frost Ice -->
 </resources>

@@ -27,7 +27,7 @@ function setup({ record = notice, user = { uid: 'sender', humanVerified: true },
   } };
   const sent = [];
   const send = createPush({ db, auth: { async verifyIdToken(t, revocation) {
-    assert.equal(revocation, true); if (t !== 'valid') throw Error('bad token'); return user;
+    assert.equal(revocation, true); if (t !== 'valid') throw Error('bad token'); return {email:'s@example.edu', nstEmail:'s@example.edu', email_verified:true, ...user};
   } }, appCheck: { async verifyToken(t) { if (t !== 'good') throw Error('bad app'); return { appId: app }; } },
   messaging: { async send(p) { sent.push(p); if (errorCode) throw Object.assign(Error('send'), { code: errorCode }); } },
   now: () => now, appId: 'app', dailyLimit: 2 });

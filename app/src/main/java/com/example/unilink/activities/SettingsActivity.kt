@@ -111,12 +111,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.rlSecretUnlock.visibility = android.view.View.GONE
         binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
         binding.rlRoyalAdminPanel.setOnClickListener {
-            com.example.unilink.utils.AdminAccess.check { result ->
-                if (!isFinishing && !isDestroyed) {
-                    if (result == com.example.unilink.utils.AdminAccess.Result.ALLOWED) startActivity(Intent(this, AdminDashboardActivity::class.java))
-                    else Toast.makeText(this, "Administrator access could not be verified.", Toast.LENGTH_SHORT).show()
-                }
-            }
+            checkAdminAccess(true)
         }
         binding.rlCopyToken.visibility = if (com.example.unilink.BuildConfig.DEBUG) android.view.View.VISIBLE else android.view.View.GONE
 
@@ -154,6 +149,7 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        binding.rlReports.setOnClickListener { ReportInbox(this).open() }
         binding.rlBlockedUsers.setOnClickListener {
             startActivity(Intent(this, BlockedUsersActivity::class.java))
         }
@@ -302,10 +298,25 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         if (!::binding.isInitialized) return
         binding.rlRoyalAdminPanel.visibility = android.view.View.GONE
-        com.example.unilink.utils.AdminAccess.check { result ->
-            if (!isFinishing && !isDestroyed) binding.rlRoyalAdminPanel.visibility =
-                if (result == com.example.unilink.utils.AdminAccess.Result.ALLOWED) android.view.View.VISIBLE else android.view.View.GONE
-        }
+        checkAdminAccess(false)
+    }
+
+    private fun checkAdminAccess(open: Boolean) {
+        val account = auth.currentUser ?: return
+        if (!StudentSession.allows(account)) return
+        binding.rlRoyalAdminPanel.isEnabled = false
+        com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            .collection("users").document(account.uid)
+            .get(com.google.firebase.firestore.Source.SERVER)
+            .addOnCompleteListener(this) { result ->
+                if (isFinishing || isDestroyed) return@addOnCompleteListener
+                val allowed = result.isSuccessful && auth.currentUser === account &&
+                    StudentSession.allows(account) && result.result.data?.get("isAdmin") == true
+                binding.rlRoyalAdminPanel.visibility =
+                    if (allowed) android.view.View.VISIBLE else android.view.View.GONE
+                binding.rlRoyalAdminPanel.isEnabled = allowed
+                if (open && allowed) startActivity(Intent(this, AdminDashboardActivity::class.java))
+            }
     }
 
     private fun loadPreferences() {

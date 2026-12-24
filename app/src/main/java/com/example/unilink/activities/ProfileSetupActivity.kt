@@ -26,10 +26,6 @@ class ProfileSetupActivity : AppCompatActivity() {
     private val storageRepository = com.example.unilink.repository.StorageRepository()
     private var existingUser: User? = null
     
-    private lateinit var fusedLocationClient: FusedLocationProviderClient
-    private var userLat: Double? = null
-    private var userLng: Double? = null
-
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
             selectedImageUri = it
@@ -42,18 +38,6 @@ class ProfileSetupActivity : AppCompatActivity() {
         }
     }
 
-    private val locationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        if (permissions[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            permissions[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        ) {
-            getCurrentLocation()
-        } else {
-            Toast.makeText(this, "Location permission denied", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     private var selectedImageUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +46,8 @@ class ProfileSetupActivity : AppCompatActivity() {
         binding = ActivityProfileSetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        binding.btnGetLocation.visibility = View.GONE
+        binding.btnSaveProfile.isEnabled = false
 
         loadExistingProfile()
 
@@ -80,52 +65,11 @@ class ProfileSetupActivity : AppCompatActivity() {
             pickImageLauncher.launch("image/*")
         }
 
-        binding.btnGetLocation.setOnClickListener {
-            locationPermissionLauncher.launch(
-                arrayOf(
-                    android.Manifest.permission.ACCESS_FINE_LOCATION,
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
-        }
-
         binding.btnSaveProfile.setOnClickListener {
             saveProfile()
         }
 
         startAnimations()
-    }
-
-    private fun getCurrentLocation() {
-        try {
-            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
-                location?.let {
-                    userLat = it.latitude
-                    userLng = it.longitude
-                    updateCityStateFromLocation(it.latitude, it.longitude)
-                }
-            }
-        } catch (e: SecurityException) {
-            e.printStackTrace()
-        }
-    }
-
-    private fun updateCityStateFromLocation(lat: Double, lng: Double) {
-        try {
-            val geocoder = android.location.Geocoder(this, Locale.getDefault())
-            val addresses = geocoder.getFromLocation(lat, lng, 1)
-            if (addresses?.isNotEmpty() == true) {
-                val address = addresses[0]
-                val city = address.locality ?: address.subAdminArea ?: ""
-                val state = address.adminArea ?: ""
-                
-                binding.etCity.setText(city)
-                binding.etState.setText(state)
-                Toast.makeText(this, "Location detected: $city, $state", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to get city/state name", Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun startAnimations() {
@@ -141,9 +85,10 @@ class ProfileSetupActivity : AppCompatActivity() {
             binding.progressBar.visibility = View.GONE
             if (user != null) {
                 existingUser = user
-                userLat = user.latitude
-                userLng = user.longitude
                 populateFields(user)
+                binding.btnSaveProfile.isEnabled = true
+            } else {
+                Toast.makeText(this, "Could not load your profile. Reopen it when connected.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -154,11 +99,11 @@ class ProfileSetupActivity : AppCompatActivity() {
         binding.etBio.setText(user.bio)
         binding.etCity.setText(user.city)
         binding.etState.setText(user.state)
-        binding.etPhone.setText(user.phoneNumber)
+
         binding.etSkills.setText(user.skills?.joinToString(", "))
         binding.etGoals.setText(user.goals)
 
-        if (user.userType == "School") {
+        if (user.userType == "School" || (!user.schoolName.isNullOrBlank() && user.collegeName.isNullOrBlank())) {
             binding.rbSchool.isChecked = true
             binding.etSchoolName.setText(user.schoolName)
         } else {
@@ -181,24 +126,24 @@ class ProfileSetupActivity : AppCompatActivity() {
         val fullName = binding.etFullName.text.toString().trim()
         val username = binding.etUsername.text.toString().trim()
         
-        if (fullName.isEmpty() || username.isEmpty()) {
-            Toast.makeText(this, "Name and Username are required", Toast.LENGTH_SHORT).show()
+        if (fullName.length !in 1..100 || username.length !in 2..30 || binding.etBio.text.toString().length > 500) {
+            Toast.makeText(this, "Use 1–100 characters for name, 2–30 for username and up to 500 for bio.", Toast.LENGTH_SHORT).show()
             return
         }
 
         val uid = auth.currentUser?.uid ?: return
-        val user = existingUser ?: User(uid = uid)
+        val user = existingUser?.takeIf { it.uid == uid } ?: return
+        binding.btnSaveProfile.isEnabled = false
         
         user.name = fullName
         user.username = username
         user.bio = binding.etBio.text.toString().trim()
         user.city = binding.etCity.text.toString().trim()
         user.state = binding.etState.text.toString().trim()
-        user.phoneNumber = binding.etPhone.text.toString().trim()
+
         user.goals = binding.etGoals.text.toString().trim()
         user.skills = binding.etSkills.text.toString().trim().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        user.latitude = userLat
-        user.longitude = userLng
+
         
         if (binding.rbCollege.isChecked) {
             user.userType = "College"
@@ -214,10 +159,12 @@ class ProfileSetupActivity : AppCompatActivity() {
         
         if (selectedImageUri != null) {
             storageRepository.uploadProfilePicture(uid, selectedImageUri!!) { url ->
+                if (isFinishing || isDestroyed) return@uploadProfilePicture
                 if (url != null) {
                     user.profileImageUrl = url
                     performSave(user)
                 } else {
+                    binding.btnSaveProfile.isEnabled = true
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this, "Failed to upload image", Toast.LENGTH_SHORT).show()
                 }
@@ -228,11 +175,28 @@ class ProfileSetupActivity : AppCompatActivity() {
     }
 
     private fun performSave(user: User) {
-        userRepository.saveUser(user) { success ->
+        if (auth.currentUser?.uid != user.uid) return
+        val remove = com.google.firebase.firestore.FieldValue.delete()
+        val fields = mutableMapOf<String, Any?>(
+            "name" to user.name, "username" to user.username, "bio" to user.bio,
+            "skills" to user.skills, "goals" to user.goals,
+            "city" to user.city, "state" to user.state,
+            "latitude" to remove, "longitude" to remove, "phoneNumber" to remove,
+            "collegeName" to if (binding.rbCollege.isChecked) user.collegeName else remove,
+            "branch" to if (binding.rbCollege.isChecked) user.branch else remove,
+            "yearOrSemester" to if (binding.rbCollege.isChecked) user.yearOrSemester else remove,
+            "schoolName" to if (binding.rbSchool.isChecked) user.schoolName else remove
+        )
+        if (selectedImageUri != null) fields["profileImageUrl"] = user.profileImageUrl
+        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("users").document(user.uid)
+            .update(fields).addOnCompleteListener { result ->
+            if (isFinishing || isDestroyed) return@addOnCompleteListener
+            binding.btnSaveProfile.isEnabled = true
+            val success = result.isSuccessful
             binding.progressBar.visibility = View.GONE
             if (success) {
                 Toast.makeText(this, "Profile Saved!", Toast.LENGTH_SHORT).show()
-                if (com.example.unilink.utils.CampusLink.destination(intent) != null) {
+                if (intent.getBooleanExtra("firstSetup",false) || com.example.unilink.utils.CampusLink.destination(intent) != null) {
                     startActivity(com.example.unilink.utils.CampusLink.forward(intent, android.content.Intent(this, MainActivity::class.java)))
                 }
                 finish()

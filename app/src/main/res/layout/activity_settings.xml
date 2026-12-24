@@ -507,6 +507,34 @@
                         android:layout_marginHorizontal="20dp" />
 
                     <LinearLayout
+                        android:id="@+id/rlReports"
+                        android:layout_width="match_parent"
+                        android:layout_height="64dp"
+                        android:background="@drawable/bg_quick_action"
+                        android:paddingHorizontal="20dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/campus_reports"
+                            android:textColor="?attr/textPrimaryColor"
+                            android:textSize="14sp" />
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:src="@android:drawable/ic_media_play"
+                            app:tint="@color/text_grey" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="?attr/borderStrokeColor"
+                        android:layout_marginHorizontal="20dp" />
+
+                    <LinearLayout
                         android:id="@+id/rlBlockedUsers"
                         android:layout_width="match_parent"
                         android:layout_height="64dp"

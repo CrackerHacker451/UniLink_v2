@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.services)
+    id("com.google.firebase.crashlytics")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -26,20 +27,14 @@ android {
         applicationId = "com.Newtons_Lobby.myapp"
         minSdk = 24
         targetSdk = 36
-        versionCode = 36
-        versionName = "4.5"
+        versionCode = releaseValue("NL_VERSION_CODE")?.toInt() ?: 36
+        versionName = releaseValue("NL_VERSION_NAME") ?: "4.5"
         buildConfigField("String", "PUSH_BACKEND_ORIGIN", "\"$configuredPushOrigin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = rootProject.file("release.keystore")
-            storePassword = "harsha123"
-            keyAlias = "upload"
-            keyPassword = "harsha123"
-        }
         if (releaseSigningReady) {
             create("production") {
                 storeFile = file(releaseStore!!)
@@ -54,16 +49,21 @@ android {
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
         }
+        create("campusReview") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            versionNameSuffix = "-campus-review"
+            matchingFallbacks += listOf("release")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (releaseSigningReady) signingConfigs.getByName("production") else signingConfigs.getByName("release")
-            ndk {
-                debugSymbolLevel = "FULL"
-            }
+            ndk { debugSymbolLevel = "FULL" }
+            if (releaseSigningReady) signingConfig = signingConfigs.getByName("production")
         }
     }
     packaging {
@@ -91,10 +91,13 @@ android {
 
 // Prevent producing a release artifact with debug signing or an unset notification backend.
 val verifyProductionRelease = tasks.register("verifyProductionRelease") {
-    val localStore = rootProject.file("release.keystore")
     doLast {
-        check((releaseSigningReady && file(releaseStore ?: "").isFile) || localStore.isFile) {
+        check(releaseSigningReady && file(releaseStore ?: "").isFile) {
             "Configure NL_RELEASE_STORE_FILE, NL_RELEASE_STORE_PASSWORD, NL_RELEASE_KEY_ALIAS and NL_RELEASE_KEY_PASSWORD."
+        }
+        check(validPushOrigin) { "Configure NL_PUSH_BACKEND_ORIGIN with the verified production HTTPS origin." }
+        check((releaseValue("NL_VERSION_CODE")?.toIntOrNull() ?: 0) > 36) {
+            "Set NL_VERSION_CODE above the checked-in version (and above your last published release)."
         }
     }
 }
@@ -112,12 +115,14 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
-    implementation("com.google.android.gms:play-services-auth:21.2.0")
     implementation(libs.androidx.viewpager2)
     implementation(libs.googleid)
     implementation(libs.material)
     implementation(libs.coil)
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.biometric)
     implementation(libs.play.services.maps)
     implementation(libs.swiperefreshlayout)
@@ -138,9 +143,11 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    implementation("com.google.firebase:firebase-functions")
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.storage)
     implementation(libs.firebase.analytics)
+    implementation(libs.firebase.crashlytics)
     implementation(libs.firebase.installations)
     implementation(libs.firebase.appcheck.playintegrity)
     implementation(libs.firebase.appcheck.debug)
@@ -168,10 +175,6 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")
-
-    // ZXing QR Code Scanner & Generator
-    implementation("com.google.zxing:core:3.5.3")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)
