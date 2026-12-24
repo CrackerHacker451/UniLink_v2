@@ -158,10 +158,13 @@ service cloud.firestore {
         request.resource.data.target != request.auth.uid &&
         isValidString('target', 1, 128) && isValidString('reason', 1, 500) &&
         request.resource.data.status == 'open' && request.resource.data.createdAt == request.time;
-      allow read: if isSignedIn() && request.auth.token.get('nstModerator',false) == true;
+      allow read: if isSignedIn() && (resource.data.reporter == request.auth.uid ||
+        request.auth.token.get('nstModerator',false) == true);
       allow update: if isSignedIn() && request.auth.token.get('nstModerator',false) == true &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
-        request.resource.data.status in ['reviewing','closed'];
+        resource.data.reporter != request.auth.uid && resource.data.target != request.auth.uid &&
+        ((resource.data.status == 'open' && request.resource.data.status == 'reviewing') ||
+         (resource.data.status == 'reviewing' && request.resource.data.status == 'closed'));
     }
 
     match /users/{userId} {
