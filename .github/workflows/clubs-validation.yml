@@ -55,7 +55,8 @@ jobs:
       - name: Verify APK signature and print certificate fingerprints
         run: |
           verifier=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$verifier" verify --print-certs app/build/outputs/apk/campusReview/*.apk
+          "$verifier" verify --print-certs app/build/outputs/apk/campusReview/*.apk | tee /tmp/review-certs.txt
+          python3 tests/check_review_oauth.py /tmp/review-certs.txt --warn-only
       - uses: actions/upload-artifact@v4
         with:
           name: campus-review-apk

@@ -1,7 +1,6 @@
 package com.example.unilink.activities
 
 import android.content.Intent
-import android.app.Activity
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import android.util.Log
@@ -42,7 +41,7 @@ class LoginActivity : AppCompatActivity() {
     private val legacyGoogleSignInLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+        if (result.data != null) {
             val task = com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(result.data)
             try {
                 val account = task.getResult(com.google.android.gms.common.api.ApiException::class.java)
@@ -52,11 +51,17 @@ class LoginActivity : AppCompatActivity() {
                     auth.signInWithCredential(GoogleAuthProvider.getCredential(idTokenString, null))
                         .addOnCompleteListener(this) { authTask ->
                             if (authTask.isSuccessful) handleUserSync()
-                            else loginFailure("Firebase authentication failed. Check your connection.")
+                            else authFailure(authTask.exception)
                         }
                 } else {
                     loginFailure("Google Sign-In token missing. Please try again.")
                 }
+            } catch (e: com.google.android.gms.common.api.ApiException) {
+                loginFailure(when (e.statusCode) {
+                    10 -> "Google configuration mismatch. Check this APK’s signing SHA-1 and package in Firebase."
+                    12501 -> "Google sign-in cancelled."
+                    else -> "Google sign-in failed (code ${e.statusCode}). Try again."
+                })
             } catch (e: Exception) {
                 loginFailure("Google sign-in failed. Check your account and connection.")
             }
@@ -151,21 +156,17 @@ class LoginActivity : AppCompatActivity() {
                     .addOnCompleteListener { task ->
                         if (isFinishing || isDestroyed) return@addOnCompleteListener
                         if (task.isSuccessful) handleUserSync()
-                        else {
-                            Log.w("LoginActivity", "Firebase sign-in failed: " +
-                                (task.exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode)
-                            loginFailure("Check your connection and use a verified Google account on the Newton student roster.")
-                        }
+                        else authFailure(task.exception)
                     }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: GetCredentialCancellationException) {
                 // Do not retry automatically; cancellation also occurs with misconfigured OAuth.
                 Log.w("LoginActivity", "Google credential cancelled: " + e.type)
-                loginFailure("Google sign-in was cancelled. Tap Google to try again.")
+                showGoogleRetry("Google sign-in was cancelled. If the account picker keeps closing, try the other Google sign-in method.")
             } catch (e: NoCredentialException) {
                 Log.w("LoginActivity", "No Google credential: " + e.type)
-                loginFailure("No Google account is available. Add or reauthenticate an account in Android Settings.")
+                showGoogleRetry("No Google account was returned. Add your Newton account in Android Settings or try the other Google sign-in method.")
             } catch (e: GetCredentialProviderConfigurationException) {
                 Log.w("LoginActivity", "Google credential provider configuration: " + e.type)
                 fallbackLegacyGoogleSignIn()
@@ -182,6 +183,29 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    private fun showGoogleRetry(message: String) {
+        if (isFinishing || isDestroyed) return
+        showLoading(false)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Google sign-in")
+            .setMessage(message)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Try another method") { _, _ -> fallbackLegacyGoogleSignIn() }
+            .show()
+    }
+
+    private fun authFailure(error: Exception?) {
+        val code = (error as? com.google.firebase.auth.FirebaseAuthException)?.errorCode
+        Log.w("LoginActivity", "Firebase sign-in failed: " + (code ?: error?.javaClass?.simpleName))
+        loginFailure(when {
+            error is com.google.firebase.FirebaseNetworkException -> "Network unavailable. Reconnect and try again."
+            code == "ERROR_OPERATION_NOT_ALLOWED" -> "Google sign-in is disabled in Firebase. Contact the campus team."
+            code == "ERROR_USER_DISABLED" -> "Account disabled. Contact the campus team."
+            code == "ERROR_INVALID_CREDENTIAL" -> "Google credential rejected. Check the app signing configuration."
+            else -> "Firebase rejected sign-in (${code ?: "AUTH"}). Ask the campus team to check your roster and sign-in logs."
+        })
+    }
+
     private fun loginFailure(message: String) {
         if (isFinishing || isDestroyed) return
         showLoading(false)
@@ -192,12 +216,18 @@ class LoginActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val user = auth.currentUser ?: return loginFailure("Sign-in session expired. Please try again.")
         showLoading(true, "Checking student access…")
-        StudentSession.verify(user) { approved ->
+        StudentSession.verify(user) { status ->
             if (isFinishing || isDestroyed || auth.currentUser?.uid != user.uid) return@verify
-            if (!approved) {
-                auth.signOut()
-                loginFailure("Could not verify your Newton student account. Check your network or contact the campus team.")
-            } else syncApproved(user)
+            if (status == StudentSession.Status.APPROVED) {
+                syncApproved(user)
+                return@verify
+            }
+            auth.signOut()
+            loginFailure(when (status) {
+                StudentSession.Status.TOKEN_ERROR -> "Could not refresh your sign-in. Check your connection and try again."
+                StudentSession.Status.UNVERIFIED -> "Use your verified Newton student email."
+                else -> "Campus approval missing. Ask NST to check your roster entry and the Firebase login hook."
+            })
         }
     }
 
@@ -237,7 +267,8 @@ class LoginActivity : AppCompatActivity() {
                 Log.w("LoginActivity", "Campus profile sync failed: " +
                     (task.exception as? com.google.firebase.firestore.FirebaseFirestoreException)?.code)
                 auth.signOut()
-                loginFailure("Signed in, but your campus profile could not be loaded. Check your connection and try again.")
+                val code = (task.exception as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+                loginFailure("Profile sync failed (${code ?: "unknown"}). Please contact the campus team.")
                 return@addOnCompleteListener
             }
             showLoading(false)

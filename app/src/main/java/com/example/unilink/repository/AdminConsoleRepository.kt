@@ -43,7 +43,7 @@ class AdminConsoleRepository {
             batch.commit().addOnCompleteListener {
                 if (it.isSuccessful) {
                     audit.logAdminAction("BROADCAST", "ALL_USERS", "Announcement queued for ${users.size()} accounts")
-                    push.forEach { (receiver, id) -> com.example.unilink.services.NetlifyPushClient.request(receiver, id, uid) }
+                    push.forEach { (receiver, id) -> com.example.unilink.services.PushBackendClient.request(receiver, id, uid) }
                 }
                 done(it.isSuccessful)
             }

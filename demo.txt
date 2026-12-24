@@ -60,7 +60,7 @@ F. UNICOINS WALLET & PRO PASS DASHBOARD:
 +------------------------------------+-----------------------+--------------------+
 | SERVICE / COMPONENT                | PROVIDER / LAYER      | MONTHLY COST (USD) |
 +------------------------------------+-----------------------+--------------------+
-| 1. Web & Serverless API Gateway    | Netlify Spark Plan    | $0.00 (Free Tier)  |
+| 1. Web & Serverless API Gateway    | Node.js API              | Depends on usage  |
 | 2. Cloud Database & Storage        | Firebase Spark Plan   | $0.00 (Free Tier)  |
 | 3. ZK AI Computer Vision           | 0G Private Computer   | $0.00 (Testnet/iAI)|
 | 4. Web3 DB-Chain Indexing          | Arkiv Network DB      | $0.00 (Testnet GLM)|

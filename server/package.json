@@ -1,9 +1,10 @@
 {
   "name": "unilink-human-gate-server",
   "private": true,
-  "description": "Zero-cost server for the UniLink World ID human gate (Netlify free plan)",
+  "description": "UniLink verification and push service",
   "engines": { "node": ">=20" },
   "scripts": {
+    "start": "node http.mjs",
     "test": "node --test"
   },
   "dependencies": {

@@ -14,8 +14,7 @@
 .cxx
 local.properties
 
-# Local Netlify folder
-.netlify
+
 
 # Private Android signing material and local credentials
 *.keystore

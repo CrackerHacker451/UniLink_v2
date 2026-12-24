@@ -145,7 +145,7 @@ UniLink/
 │   └── src/main/res/          # Drawables, Layouts, Values, Mipmaps
 ├── arkiv/                     # schema.md, swarm.md, friction.md, judge_criteria.md
 ├── worldid/                   # agent_pass.md, idkit_trust.md
-└── server/                    # gate.js, netlify/functions/api.mjs (World ID verification server)
+└── server/                    # gate.js, routes/api.mjs (World ID verification server)
 ```
 
 ---
@@ -190,3 +190,5 @@ UniLink/
 ## 📜 License
 
 Distributed under the MIT License. See `LICENSE` for more information.
+
+See [Student sign-in troubleshooting](LOGIN.md) and [HTTP server setup](server/README.md).
