@@ -47,10 +47,12 @@ class LoginActivity : AppCompatActivity() {
 
         setupListeners()
         runEntryAnimations()
+        if (savedInstanceState != null && auth.currentUser != null) handleUserSync()
 
     }
 
     private fun setupListeners() {
+        binding.btnPreview.setOnClickListener { CampusPreview.show(this) }
         binding.btnGoogleLogin.setOnClickListener {
             HapticUtils.playSelection(it)
             signInWithGoogle()
@@ -67,15 +69,9 @@ class LoginActivity : AppCompatActivity() {
         val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername)
         val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword)
 
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setView(dialogView)
-            .setPositiveButton(R.string.shared_account_sign_in) { _, _ ->
-                val username = etUsername.text.toString().trim()
-                val password = etPassword.text.toString()
-                if (username.isNotEmpty() && password.isNotEmpty()) {
-                    signInWithNewton(username, password)
-                }
-            }
+            .setPositiveButton(R.string.shared_account_sign_in, null)
             .setNegativeButton("Cancel", null)
             .setNeutralButton(R.string.shared_account_create) { _, _ ->
                 try {
@@ -85,6 +81,24 @@ class LoginActivity : AppCompatActivity() {
                 }
             }
             .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val username = etUsername.text.toString().trim()
+            val password = etPassword.text.toString()
+            when {
+                username.isEmpty() -> {
+                    etUsername.error = getString(R.string.enter_login_name)
+                    etUsername.requestFocus()
+                }
+                password.isEmpty() -> {
+                    etPassword.error = getString(R.string.enter_login_password)
+                    etPassword.requestFocus()
+                }
+                else -> {
+                    dialog.dismiss()
+                    signInWithNewton(username, password)
+                }
+            }
+        }
     }
 
     private fun signInWithNewton(username: String, password: String) {
@@ -94,6 +108,7 @@ class LoginActivity : AppCompatActivity() {
         
         auth.signInWithEmailAndPassword(email, password)
             .addOnCompleteListener { task ->
+                if (isFinishing || isDestroyed) return@addOnCompleteListener
                 if (task.isSuccessful) {
                     handleUserSync()
                 } else {
@@ -148,7 +163,8 @@ class LoginActivity : AppCompatActivity() {
                 if (token.isBlank()) throw IllegalStateException("Missing Google ID token")
                 showLoading(true, "Authenticating with Firebase…")
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null))
-                    .addOnCompleteListener(this@LoginActivity) { task ->
+                    .addOnCompleteListener { task ->
+                        if (isFinishing || isDestroyed) return@addOnCompleteListener
                         if (task.isSuccessful) handleUserSync()
                         else {
                             Log.w("LoginActivity", "Firebase sign-in failed: " +
@@ -219,8 +235,12 @@ class LoginActivity : AppCompatActivity() {
                 ))
                 true
             }
-        }.addOnCompleteListener(this) { task ->
-            if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
+        }.addOnCompleteListener { task ->
+            if (isFinishing || isDestroyed) return@addOnCompleteListener
+            if (auth.currentUser?.uid != uid) {
+                loginFailure("Account changed. Please sign in again.")
+                return@addOnCompleteListener
+            }
             if (!task.isSuccessful) {
                 Log.w("LoginActivity", "Campus profile sync failed: " +
                     (task.exception as? com.google.firebase.firestore.FirebaseFirestoreException)?.code)
@@ -240,6 +260,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun showLoading(show: Boolean, status: String = "Syncing...") {
         this.isLoading = show
+        binding.btnPreview.isEnabled = !show
         binding.btnGoogleLogin.isEnabled = !show
         binding.btnNewtonLogin.isEnabled = !show
         binding.loadingOverlay.animate().cancel()
