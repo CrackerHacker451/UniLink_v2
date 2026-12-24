@@ -134,9 +134,6 @@ class HomeFragment : Fragment() {
             setOnRefreshListener {
                 expandingFeed = false
                 fetchFeed()
-                postDelayed({
-                    _binding?.swipeRefreshHome?.isRefreshing = false
-                }, 10000)
             }
             if (com.example.unilink.utils.ThemeUtils.isWinterTheme(requireContext())) {
                 setColorSchemeResources(R.color.theme_winter_frost, R.color.theme_winter_accent)
@@ -668,10 +665,38 @@ class HomeFragment : Fragment() {
         fetchFeed(visiblePostLimit + postBatchSize)
     }
 
+    private var feedGeneration = 0
+    private var feedTimeout: Runnable? = null
+
+    private fun cancelFeedTimeout() {
+        feedTimeout?.let { _binding?.root?.removeCallbacks(it) }
+        feedTimeout = null
+    }
+
     private fun fetchFeed(limit: Int = visiblePostLimit) {
         val extending = limit > visiblePostLimit
+        expandingFeed = extending
+        val generation = ++feedGeneration
+        cancelFeedTimeout()
         feedListener?.remove()
-        feedListener = liveFeedRepository.observeHomePage(limit, onError = {
+        val timeout = Runnable {
+            val ui = _binding ?: return@Runnable
+            if (generation != feedGeneration) return@Runnable
+            expandingFeed = false
+            ui.swipeRefreshHome.isRefreshing = false
+            ui.tvFeedState.text = when {
+                extending -> "Older posts are taking longer. Tap to retry."
+                latestFeed.isNullOrEmpty() -> "Waiting for a connection. Tap to retry."
+                else -> "Showing saved posts. Tap to refresh."
+            }
+            ui.tvFeedState.isVisible = true
+            ui.tvFeedState.setOnClickListener { fetchFeed(limit) }
+        }
+        feedTimeout = timeout
+        _binding?.root?.postDelayed(timeout, 10000)
+        feedListener = liveFeedRepository.observeHomePage(limit, onError = failure@{
+            if (generation != feedGeneration) return@failure
+            cancelFeedTimeout()
             expandingFeed = false
             feedLoadFailed = true
             _binding?.let { binding ->
@@ -682,10 +707,12 @@ class HomeFragment : Fragment() {
                 binding.tvFeedState.setOnClickListener(if (extending) View.OnClickListener { showOlderPosts() } else null)
             }
         }) { posts, mayHaveOlder, fromCache ->
+            if (generation != feedGeneration) return@observeHomePage
             val binding = _binding ?: return@observeHomePage
             // A sparse cache must not hide already displayed posts or end pagination.
             if (fromCache && posts.size < latestFeed.orEmpty().size) return@observeHomePage
             if (!fromCache) {
+                cancelFeedTimeout()
                 visiblePostLimit = limit
                 mayHaveOlderPosts = mayHaveOlder
                 expandingFeed = false
@@ -708,6 +735,8 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        feedGeneration++
+        cancelFeedTimeout()
         super.onDestroyView()
         coinAuthListener?.let { FirebaseAuth.getInstance().removeAuthStateListener(it) }
         coinAuthListener = null
