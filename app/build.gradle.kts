@@ -36,9 +36,9 @@ android {
     signingConfigs {
         create("release") {
             storeFile = rootProject.file("release.keystore")
-            storePassword = "unilink123"
-            keyAlias = "unilink_release"
-            keyPassword = "unilink123"
+            storePassword = "harsha123"
+            keyAlias = "upload"
+            keyPassword = "harsha123"
         }
         if (releaseSigningReady) {
             create("production") {

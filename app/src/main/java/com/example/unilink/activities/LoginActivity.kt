@@ -191,7 +191,7 @@ class LoginActivity : AppCompatActivity() {
                         else {
                             Log.w("LoginActivity", "Firebase sign-in failed: " +
                                 (task.exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode)
-                            loginFailure("Google authentication failed. Check your connection or contact the app administrator.")
+                            fallbackLegacyGoogleSignIn()
                         }
                     }
             } catch (e: CancellationException) {
@@ -253,14 +253,13 @@ class LoginActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
                     showLoading(false)
                     if (task.isSuccessful && task.result == true) {
-                        startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, ProfileSetupActivity::class.java)))
+                        startActivity(Intent(this, ProfileSetupActivity::class.java))
                         finish()
                     } else {
                         navigateToMain()
                     }
                 }
             }
-        }
         }
     }
 
@@ -280,7 +279,7 @@ class LoginActivity : AppCompatActivity() {
     }
 
     private fun navigateToMain() {
-        startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, MainActivity::class.java)))
+        startActivity(Intent(this, MainActivity::class.java))
         finish()
     }
 }
