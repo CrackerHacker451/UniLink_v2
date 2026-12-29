@@ -9,21 +9,21 @@
     <com.example.unilink.utils.AuraParticlesView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0.35" />
+        android:alpha="0.30" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:clipToPadding="false">
+        android:clipToPadding="false"
+        android:orientation="vertical">
 
         <!-- Top Header & Hero Section -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="24dp"
-            android:paddingTop="24dp">
+            android:paddingHorizontal="20dp"
+            android:paddingTop="20dp">
 
             <RelativeLayout
                 android:layout_width="match_parent"
@@ -38,21 +38,21 @@
                         android:id="@+id/tvProjectsTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:letterSpacing="-0.03"
                         android:text="Campus Projects"
                         android:textColor="?attr/textPrimaryColor"
-                        android:textSize="28sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="-0.03" />
+                        android:textSize="26sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
+                        android:letterSpacing="0.10"
                         android:text="BUILD • COLLABORATE • SHIP"
                         android:textColor="?attr/accentColor"
                         android:textSize="10sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.12" />
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- Quick Action Header Button -->
@@ -62,132 +62,148 @@
                     android:layout_height="40dp"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
-                    android:text="+ Launch"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Launch"
                     android:textAllCaps="false"
-                    android:textSize="12sp"
+                    android:textColor="@color/white"
+                    android:textSize="13sp"
                     android:textStyle="bold"
                     app:backgroundTint="?attr/accentColor"
                     app:cornerRadius="20dp"
-                    android:textColor="@color/white"
                     app:icon="@android:drawable/ic_input_add"
                     app:iconSize="14dp"
-                    app:iconTint="@color/white"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp" />
+                    app:iconTint="@color/white" />
             </RelativeLayout>
 
-            <!-- Stats / Filter Quick Bar -->
-            <LinearLayout
+            <!-- Navigation Bar / Hub Quick Actions -->
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:orientation="horizontal">
+                android:clipToPadding="false"
+                android:scrollbars="none">
 
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
-                    style="@style/GlassCard"
-                    app:cardCornerRadius="14dp"
-                    app:strokeWidth="1dp"
-                    app:strokeColor="?attr/borderStrokeColor">
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="12dp">
-                        <ImageView
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
-                            android:src="@android:drawable/ic_menu_my_calendar"
-                            app:tint="?attr/accentColor" />
-                        <TextView
-                            android:id="@+id/tvActiveProjectsCount"
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardExploreHub"
+                        style="@style/GlassCard"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        app:cardCornerRadius="16dp"
+                        app:strokeColor="?attr/accentColor"
+                        app:strokeWidth="1dp">
+
+                        <LinearLayout
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
-                            android:text="Explore Hub"
-                            android:textColor="?attr/textPrimaryColor"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="14dp">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnMyTeams"
-                    android:layout_width="0dp"
-                    android:layout_height="42dp"
-                    android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:text="👥 My Teams"
-                    android:textAllCaps="false"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                    app:strokeColor="?attr/borderStrokeColor"
-                    app:strokeWidth="1dp"
-                    android:textColor="?attr/textPrimaryColor"
-                    app:cornerRadius="14dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp" />
-            </LinearLayout>
+                            <TextView
+                                android:id="@+id/tvActiveProjectsCount"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="✨ Explore Hub"
+                                android:textColor="?attr/textPrimaryColor"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="8dp">
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnHackathons"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:minHeight="48dp"
-                    android:text="Hackathons"
-                    android:textAllCaps="false" />
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnTeamFormation"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:minHeight="48dp"
-                    android:layout_marginStart="8dp"
-                    android:text="Team squads"
-                    android:textAllCaps="false" />
-            </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMyTeams"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="👥 My Teams"
+                        android:textAllCaps="false"
+                        android:textColor="?attr/textPrimaryColor"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="16dp"
+                        app:strokeColor="?attr/borderStrokeColor"
+                        app:strokeWidth="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnHackathons"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="🏆 Hackathons"
+                        android:textAllCaps="false"
+                        android:textColor="?attr/textPrimaryColor"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="16dp"
+                        app:strokeColor="?attr/borderStrokeColor"
+                        app:strokeWidth="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTeamFormation"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="⚡ Squads"
+                        android:textAllCaps="false"
+                        android:textColor="?attr/textPrimaryColor"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="16dp"
+                        app:strokeColor="?attr/borderStrokeColor"
+                        app:strokeWidth="1dp" />
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <!-- Search Bar -->
             <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="12dp"
                 style="@style/GlassCard"
-                app:cardCornerRadius="24dp"
-                app:strokeWidth="1dp"
-                app:strokeColor="?attr/borderStrokeColor">
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="12dp"
+                app:cardCornerRadius="23dp"
+                app:strokeColor="?attr/borderStrokeColor"
+                app:strokeWidth="1dp">
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:gravity="center_vertical"
                     android:paddingHorizontal="16dp">
+
                     <ImageView
                         android:layout_width="18dp"
                         android:layout_height="18dp"
+                        android:contentDescription="Search Icon"
                         android:src="@android:drawable/ic_menu_search"
                         app:tint="?attr/accentColor" />
+
                     <EditText
                         android:id="@+id/etSearchProjects"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:background="@null"
                         android:hint="Search stacks, titles, AI, Kotlin..."
+                        android:inputType="textFilter"
                         android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
                         android:textColor="?attr/textPrimaryColor"
                         android:textColorHint="?attr/textSecondaryColor"
-                        android:textSize="13sp"
-                        android:inputType="textFilter" />
+                        android:textSize="13sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -198,14 +214,15 @@
                 android:layout_marginTop="12dp"
                 android:clipToPadding="false"
                 android:scrollbars="none">
+
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/chipGroupCategories"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    app:singleLine="true"
+                    app:chipSpacingHorizontal="8dp"
                     app:selectionRequired="true"
-                    app:singleSelection="true"
-                    app:chipSpacingHorizontal="8dp">
+                    app:singleLine="true"
+                    app:singleSelection="true">
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipAll"
@@ -214,10 +231,10 @@
                         android:layout_height="wrap_content"
                         android:checked="true"
                         android:text="✨ All Stacks"
-                        app:chipBackgroundColor="@color/glass_bg_low"
-                        app:chipStrokeColor="@color/glass_stroke"
                         android:textColor="?attr/textPrimaryColor"
-                        app:chipCornerRadius="16dp" />
+                        app:chipBackgroundColor="@color/glass_bg_low"
+                        app:chipCornerRadius="16dp"
+                        app:chipStrokeColor="@color/glass_stroke" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipAI"
@@ -225,10 +242,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="🤖 AI &amp; ML"
-                        app:chipBackgroundColor="@color/glass_bg_low"
-                        app:chipStrokeColor="@color/glass_stroke"
                         android:textColor="?attr/textPrimaryColor"
-                        app:chipCornerRadius="16dp" />
+                        app:chipBackgroundColor="@color/glass_bg_low"
+                        app:chipCornerRadius="16dp"
+                        app:chipStrokeColor="@color/glass_stroke" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipDev"
@@ -236,10 +253,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="⚡ Full-Stack"
-                        app:chipBackgroundColor="@color/glass_bg_low"
-                        app:chipStrokeColor="@color/glass_stroke"
                         android:textColor="?attr/textPrimaryColor"
-                        app:chipCornerRadius="16dp" />
+                        app:chipBackgroundColor="@color/glass_bg_low"
+                        app:chipCornerRadius="16dp"
+                        app:chipStrokeColor="@color/glass_stroke" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipDesign"
@@ -247,10 +264,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="🎨 UI/UX Design"
-                        app:chipBackgroundColor="@color/glass_bg_low"
-                        app:chipStrokeColor="@color/glass_stroke"
                         android:textColor="?attr/textPrimaryColor"
-                        app:chipCornerRadius="16dp" />
+                        app:chipBackgroundColor="@color/glass_bg_low"
+                        app:chipCornerRadius="16dp"
+                        app:chipStrokeColor="@color/glass_stroke" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipResearch"
@@ -258,10 +275,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="🔬 Research"
-                        app:chipBackgroundColor="@color/glass_bg_low"
-                        app:chipStrokeColor="@color/glass_stroke"
                         android:textColor="?attr/textPrimaryColor"
-                        app:chipCornerRadius="16dp" />
+                        app:chipBackgroundColor="@color/glass_bg_low"
+                        app:chipCornerRadius="16dp"
+                        app:chipStrokeColor="@color/glass_stroke" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
         </LinearLayout>
@@ -277,7 +294,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingHorizontal="16dp"
+                android:paddingHorizontal="14dp"
                 android:paddingBottom="140dp" />
 
             <!-- Skeleton Loader -->
@@ -288,8 +305,11 @@
                 android:orientation="vertical"
                 android:paddingHorizontal="16dp"
                 android:visibility="gone">
+
                 <include layout="@layout/skeleton_list_item" />
+
                 <include layout="@layout/skeleton_list_item" />
+
                 <include layout="@layout/skeleton_list_item" />
             </LinearLayout>
 
@@ -301,27 +321,32 @@
                 android:layout_gravity="center"
                 android:gravity="center"
                 android:orientation="vertical"
+                android:padding="24dp"
                 android:visibility="gone">
+
                 <ImageView
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:alpha="0.6"
+                    android:contentDescription="Empty State Icon"
                     android:src="@android:drawable/ic_menu_agenda"
-                    app:tint="?attr/textSecondaryColor"
-                    android:alpha="0.5" />
+                    app:tint="?attr/accentColor" />
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="16dp"
                     android:text="No projects found in this stack"
-                    android:textColor="?attr/textSecondaryColor"
-                    android:textSize="15sp"
+                    android:textColor="?attr/textPrimaryColor"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Be the first to launch a team!"
-                    android:textColor="?attr/accentColor"
+                    android:text="Be the first to launch a team and collaborate!"
+                    android:textColor="?attr/textSecondaryColor"
                     android:textSize="13sp" />
             </LinearLayout>
         </FrameLayout>

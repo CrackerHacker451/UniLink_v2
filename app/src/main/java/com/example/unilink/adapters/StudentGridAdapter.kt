@@ -13,6 +13,7 @@ import com.example.unilink.R
 import com.example.unilink.databinding.ItemStudentCardBinding
 import com.example.unilink.models.User
 import com.example.unilink.utils.ImageLoaderUtils
+import com.example.unilink.utils.StudentEmailValidator
 
 class StudentGridAdapter(
     private val onItemClick: (User) -> Unit
@@ -55,6 +56,7 @@ class StudentGridAdapter(
         val majorText = when {
             !user.branch.isNullOrEmpty() -> user.branch
             !user.collegeName.isNullOrEmpty() -> user.collegeName
+            StudentEmailValidator.isStudentEmail(user.email) -> StudentEmailValidator.getCollegeNameFromEmail(user.email) ?: "Verified Student"
             user.email.contains("nl-lobby") -> "Newton's Lobby"
             user.email.contains("gmail") -> "Web Sync"
             else -> "Campus Innovator"
@@ -73,6 +75,8 @@ class StudentGridAdapter(
 
         val statusBadge = when {
             user.status.isNotEmpty() -> user.status
+            user.email.contains("svyasa-sas.edu.in") -> "🎓 Verified S-VYASA Student"
+            StudentEmailValidator.isStudentEmail(user.email) -> "🎓 Verified Student"
             user.email.contains("nl-lobby") -> "⚡ Newton Member"
             user.email.contains("gmail") -> "🌐 Web Profile"
             user.impactScore > 0 -> "⭐ Impact: ${user.impactScore}"

@@ -11,6 +11,7 @@ data class Project(
     var description: String? = "",
     var ownerId: String? = "",
     var ownerName: String? = "",
+    var ownerAvatar: String? = null,
     var skillsRequired: List<String>? = emptyList(),
     
     @get:PropertyName("members") @set:PropertyName("members")

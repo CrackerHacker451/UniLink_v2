@@ -2,7 +2,6 @@ package com.example.unilink.models
 
 import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.PropertyName
-import com.google.firebase.firestore.ServerTimestamp
 import java.util.Date
 
 data class User(
@@ -19,10 +18,19 @@ data class User(
     var state: String = "",
     var bio: String = "",
     var profileImageUrl: String? = null,
+    
+    @get:PropertyName("avatar") @set:PropertyName("avatar")
+    var rawAvatar: String? = null,
+    @get:PropertyName("photoUrl") @set:PropertyName("photoUrl")
+    var rawPhotoUrl: String? = null,
+    @get:PropertyName("image") @set:PropertyName("image")
+    var rawImage: String? = null,
+
     var profileBannerUrl: String? = null,
     var chatWallpaperUrl: String? = null,
     var defaultWallpaperUrl: String? = null,
     var defaultThemeColor: String? = null,
+    var appTheme: String? = null,
     var phoneNumber: String? = null,
     var goals: String = "",
     var fcmToken: String? = null,
@@ -44,88 +52,39 @@ data class User(
     var impactScore: Int = 0,
     var streakDays: Int = 0,
     var badges: List<String> = emptyList(),
+    var lastLoginDate: Date? = null,
+    var vipLevel: Int = 0,
+    var isIncognito: Boolean = false,
 
     var status: String = "Open to Pair",
 
     // Status & Matching with 3-Minute Heartbeat Expiry Check
-    @get:PropertyName("isOnline") @set:PropertyName("isOnline")
     var isOnline: Boolean = false,
-
-    @get:PropertyName("isLookingForRandomMatch") @set:PropertyName("isLookingForRandomMatch")
-    var isLookingForRandomMatch: Boolean = false,
-
-    // Premium & VIP
-    @get:PropertyName("isPremium") @set:PropertyName("isPremium")
-    var isPremiumField: Boolean = false,
-
-    @get:PropertyName("isVip") @set:PropertyName("isVip")
-    var isVipField: Boolean = false,
-
+    var isPremium: Boolean = false,
+    var isVip: Boolean = false,
     @get:PropertyName("isAdmin") @set:PropertyName("isAdmin")
     var isAdminField: Boolean = false,
+    var createdAt: Date? = null,
+    var distanceKm: Double? = null,
+    var lastActiveTime: Long = 0L,
 
-    var vipLevel: Int? = 0,
-
-    @get:PropertyName("isIncognito") @set:PropertyName("isIncognito")
-    var isIncognito: Boolean = false,
-
-    var appTheme: String = "Dark",
-    var boostUntil: Date? = null,
-
-    // Active Calling Signaling Fields
-    var activeCallerUid: String? = null,
-    var activeCallerName: String? = null,
-    var activeIncomingCallId: String? = null,
-    @ServerTimestamp var activeCallTimestamp: Date? = null,
-
-    // Mappings for older or alternative field names in DB
-    @get:PropertyName("premium") @set:PropertyName("premium")
-    var hasLegacyPremiumField: Boolean = false,
-    @get:PropertyName("vip") @set:PropertyName("vip")
-    var hasLegacyVipField: Boolean = false,
-
-    @get:PropertyName("incognito") @set:PropertyName("incognito")
-    var hasIncognitoField: Boolean = false,
-    @get:PropertyName("online") @set:PropertyName("online")
-    var hasOnlineField: Boolean = false,
-    @get:PropertyName("lookingForRandomMatch") @set:PropertyName("lookingForRandomMatch")
-    var hasLookingForRandomMatchField: Boolean = false,
-
-    var currentMatchId: String? = null,
-    var currentMatchName: String? = null,
-    var followers: List<String> = emptyList(),
-    var following: List<String> = emptyList(),
-    var interests: List<String> = emptyList(),
-    var skillLevels: Map<String, Int> = emptyMap(),
-    var autoTheme: Boolean = false,
-    var premiumCode: String? = null,
-
-    // Web3, World ID & Decentralized Identity Fields
-    var hederaAccountId: String? = null,
-    var walletAddress: String? = null,
-    var encryptedSwarmAvatarRef: String? = null,
-    var worldIdVerified: Boolean = false,
-    var worldIdBadge: String? = null,
-    var lastVerifiedAt: Any? = null,
-    var worldIdNullifier: String? = null,
-    var ensSubname: String? = null,
-    var sybilScore: Int? = 0,
-    var worldIdCredentialType: String? = null,
-
-    @ServerTimestamp var lastSeenTimestamp: Date? = null,
-    @ServerTimestamp var lastLoginDate: Date? = null,
-    @ServerTimestamp var createdAt: Date? = null
+    // World ID Verification & Proof Audit Fields
+    var worldIdNullifierHash: String? = null,
+    var worldIdVerificationLevel: String? = null,
+    var worldIdProof: String? = null,
+    var isHumanVerified: Boolean = false,
+    var lastVerifiedTimestamp: Long = 0L
 ) {
-    @get:Exclude @set:Exclude
-    var distanceKm: Double? = null
+    @get:Exclude
+    val avatarUrl: String?
+        get() = profileImageUrl?.takeIf { it.isNotBlank() }
+            ?: rawAvatar?.takeIf { it.isNotBlank() }
+            ?: rawPhotoUrl?.takeIf { it.isNotBlank() }
+            ?: rawImage?.takeIf { it.isNotBlank() }
 
     @get:Exclude
-    val isPremium: Boolean
-        get() = isPremiumField || hasLegacyPremiumField
-
-    @get:Exclude
-    val isVip: Boolean
-        get() = isVipField || hasLegacyVipField
+    val worldIdVerified: Boolean
+        get() = isHumanVerified || !worldIdNullifierHash.isNullOrBlank()
 
     @get:Exclude
     val isAdmin: Boolean

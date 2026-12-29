@@ -53,12 +53,12 @@ class LiveFeedRepository {
                         if (p != null && p.postId.isNotEmpty()) p else {
                             Post(
                                 postId = doc.id,
-                                authorId = doc.getString("authorId") ?: "system",
-                                authorName = doc.getString("authorName") ?: "Campus Live+ 📡",
-                                authorAvatarUrl = doc.getString("authorAvatarUrl"),
+                                authorId = doc.getString("authorId") ?: doc.getString("userId") ?: "system",
+                                authorName = doc.getString("authorName") ?: doc.getString("userName") ?: "Campus Live+ 📡",
+                                authorAvatarUrl = doc.getString("authorAvatarUrl") ?: doc.getString("profileImageUrl") ?: doc.getString("avatar") ?: doc.getString("photoUrl") ?: doc.getString("userAvatar"),
                                 authorMajor = doc.getString("authorMajor") ?: "Campus",
                                 content = doc.getString("content") ?: doc.getString("message") ?: "Campus update",
-                                imageUrl = doc.getString("imageUrl"),
+                                imageUrl = doc.getString("imageUrl") ?: doc.getString("image") ?: doc.getString("mediaUrl") ?: doc.getString("postImageUrl") ?: doc.getString("photoUrl") ?: doc.getString("img") ?: doc.getString("pic"),
                                 postType = doc.getString("postType") ?: "post",
                                 tag = doc.getString("tag") ?: "#General",
                                 timestamp = doc.get("timestamp"),
@@ -70,12 +70,12 @@ class LiveFeedRepository {
                         try {
                             Post(
                                 postId = doc.id,
-                                authorId = doc.getString("authorId") ?: "system",
-                                authorName = doc.getString("authorName") ?: "Campus Live+ 📡",
-                                authorAvatarUrl = doc.getString("authorAvatarUrl"),
+                                authorId = doc.getString("authorId") ?: doc.getString("userId") ?: "system",
+                                authorName = doc.getString("authorName") ?: doc.getString("userName") ?: "Campus Live+ 📡",
+                                authorAvatarUrl = doc.getString("authorAvatarUrl") ?: doc.getString("profileImageUrl") ?: doc.getString("avatar") ?: doc.getString("photoUrl") ?: doc.getString("userAvatar"),
                                 authorMajor = doc.getString("authorMajor") ?: "Campus",
                                 content = doc.getString("content") ?: doc.getString("message") ?: "Campus update",
-                                imageUrl = doc.getString("imageUrl"),
+                                imageUrl = doc.getString("imageUrl") ?: doc.getString("image") ?: doc.getString("mediaUrl") ?: doc.getString("postImageUrl") ?: doc.getString("photoUrl") ?: doc.getString("img") ?: doc.getString("pic"),
                                 postType = doc.getString("postType") ?: "post",
                                 tag = doc.getString("tag") ?: "#General",
                                 timestamp = doc.get("timestamp"),

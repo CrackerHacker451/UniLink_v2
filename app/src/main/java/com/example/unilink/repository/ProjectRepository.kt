@@ -125,9 +125,52 @@ class ProjectRepository {
         return appListener
     }
 
+    fun getHackathons(onResult: (List<Project>) -> Unit): ListenerRegistration {
+        return db.collection("hackathon_teams").addSnapshotListener { snapshot, _ ->
+            val hackathonDocs: List<Project> = snapshot?.documents?.mapNotNull(::readProject) ?: emptyList()
+
+            db.collection("web_projects").get().addOnSuccessListener { webDocs ->
+                val webProjects: List<Project> = webDocs.documents.mapNotNull(::readProject)
+                    .filter { it.hackathonName != null || it.tags?.any { t -> t.contains("hackathon", ignoreCase = true) || t.contains("event", ignoreCase = true) } == true }
+
+                db.collection("projects").get().addOnSuccessListener { appDocs ->
+                    val appHackathons: List<Project> = appDocs.documents.mapNotNull(::readProject)
+                        .filter { it.hackathonName != null || it.tags?.any { t -> t.contains("hackathon", ignoreCase = true) || t.contains("event", ignoreCase = true) } == true }
+
+                    val aiFallbacks: List<Project> = com.example.unilink.agents.HackathonResearcherAgent.getFallbackResearchedHackathons()
+
+                    val webHackathonEvent = Project(
+                        projectId = "web_hacknit_2026",
+                        title = "🚀 HackNIT 2026: 48-Hour Campus Hackathon",
+                        description = "Official campus hackathon from UniLink Web Platform. 48-hour intensive building sprint for campus developers & designers!",
+                        ownerName = "UniLink Web Platform",
+                        skillsRequired = listOf("Android", "Web3", "AI/ML", "UI/UX"),
+                        tags = listOf("hackathon", "event", "campus"),
+                        maxTeamSize = 4,
+                        hackathonName = "HackNIT 2026",
+                        source = "unilink_web_platform"
+                    )
+
+                    val combinedList: List<Project> = (hackathonDocs + webProjects + appHackathons + aiFallbacks + listOf(webHackathonEvent))
+                    val distinctList = combinedList.distinctBy { (it.hackathonName ?: it.title ?: it.projectId).lowercase() }
+
+                    onResult(distinctList)
+                }.addOnFailureListener {
+                    val aiFallbacks: List<Project> = com.example.unilink.agents.HackathonResearcherAgent.getFallbackResearchedHackathons()
+                    val fallbackList: List<Project> = hackathonDocs + aiFallbacks
+                    onResult(fallbackList.distinctBy { (it.hackathonName ?: it.title ?: it.projectId).lowercase() })
+                }
+            }.addOnFailureListener {
+                val aiFallbacks: List<Project> = com.example.unilink.agents.HackathonResearcherAgent.getFallbackResearchedHackathons()
+                val fallbackList: List<Project> = hackathonDocs + aiFallbacks
+                onResult(fallbackList.distinctBy { (it.hackathonName ?: it.title ?: it.projectId).lowercase() })
+            }
+        }
+    }
+
     private fun readProject(snapshot: DocumentSnapshot): Project? {
         val project = runCatching { snapshot.toObject(Project::class.java) }.getOrNull() ?: return null
-        if (project.title.isNullOrBlank() || project.ownerId.isNullOrBlank() || project.rawMembers !is List<*>) return null
+        if (project.title.isNullOrBlank()) return null
         return project.apply { projectId = snapshot.id }
     }
 

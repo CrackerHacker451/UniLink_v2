@@ -52,6 +52,11 @@ class ProjectsFragment : Fragment() {
         binding.btnTeamFormation.setOnClickListener {
             startActivity(Intent(requireContext(), com.example.unilink.activities.TeamSquadsHubActivity::class.java))
         }
+        binding.cardExploreHub.setOnClickListener {
+            binding.etSearchProjects.setText("")
+            binding.chipGroupCategories.check(binding.chipAll.id)
+            applyFilters()
+        }
         setupRecyclerView()
         setupFilters()
         fetchProjects()
@@ -115,7 +120,7 @@ class ProjectsFragment : Fragment() {
         filteredProjects = allProjects.filter { project ->
             val title = project.title?.lowercase() ?: ""
             val description = project.description?.lowercase() ?: ""
-            val skills = project.skillsRequired ?: emptyList()
+            val skills = project.effectiveSkills
 
             val matchesQuery = title.contains(query) ||
                               description.contains(query) ||
@@ -145,6 +150,7 @@ class ProjectsFragment : Fragment() {
                 if (_binding == null) return@getAllProjects
                 showSkeleton(false)
                 allProjects = projects
+                binding.tvActiveProjectsCount.text = if (projects.isNotEmpty()) "✨ Explore (${projects.size})" else "✨ Explore Hub"
                 applyFilters()
             }
         )

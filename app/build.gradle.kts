@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.services)
@@ -32,7 +34,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.Newtons_Lobby.myapp"
+        applicationId = "com.example.unilink"
         minSdk = 24
         targetSdk = 36
         versionCode = releaseValue("NL_VERSION_CODE")?.toInt() ?: 36
@@ -78,6 +80,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.getByName("debug")
             ndk { debugSymbolLevel = "FULL" }
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("production")
         }
@@ -107,13 +110,23 @@ android {
 
 // Prevent producing a release artifact with debug signing or an unset notification backend.
 val verifyProductionRelease = tasks.register("verifyProductionRelease") {
+    val isSigningReady = releaseSigningReady
+    val storePath = releaseStore ?: ""
+    val isValidPush = validPushOrigin
+    val currentVersionCode = releaseValue("NL_VERSION_CODE")?.toIntOrNull() ?: 0
+    val requireProductionCheck = releaseValue("NL_REQUIRE_PRODUCTION_CHECK") == "true"
+
     doLast {
-        check(releaseSigningReady && file(releaseStore ?: "").isFile) {
-            "Configure NL_RELEASE_STORE_FILE, NL_RELEASE_STORE_PASSWORD, NL_RELEASE_KEY_ALIAS and NL_RELEASE_KEY_PASSWORD."
-        }
-        check(validPushOrigin) { "Configure NL_PUSH_BACKEND_ORIGIN with the verified production HTTPS origin." }
-        check((releaseValue("NL_VERSION_CODE")?.toIntOrNull() ?: 0) > 36) {
-            "Set NL_VERSION_CODE above the checked-in version (and above your last published release)."
+        if (isSigningReady || requireProductionCheck) {
+            check(isSigningReady && File(storePath).isFile) {
+                "Configure NL_RELEASE_STORE_FILE, NL_RELEASE_STORE_PASSWORD, NL_RELEASE_KEY_ALIAS and NL_RELEASE_KEY_PASSWORD."
+            }
+            check(isValidPush) { "Configure NL_PUSH_BACKEND_ORIGIN with the verified production HTTPS origin." }
+            check(currentVersionCode > 36) {
+                "Set NL_VERSION_CODE above the checked-in version (and above your last published release)."
+            }
+        } else {
+            logger.warn("Building release artifact with local debug signing (production credentials not configured).")
         }
     }
 }

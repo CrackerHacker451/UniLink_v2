@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import com.example.unilink.R
 import com.example.unilink.databinding.ActivityLoginBinding
 import com.example.unilink.utils.HapticUtils
+import com.example.unilink.utils.StudentEmailValidator
 import com.example.unilink.utils.ThemeUtils
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -92,7 +93,7 @@ class LoginActivity : AppCompatActivity() {
         credentialManager = CredentialManager.create(this)
 
         binding.btnPreview.setOnClickListener { CampusPreview.show(this) }
-        binding.btnNewtonLogin.visibility = View.GONE
+        binding.btnNewtonLogin.visibility = View.VISIBLE
         binding.tvLoginDesc.text = "Sign in with your verified Newton student Google account."
         setupListeners()
         if (auth.currentUser != null) handleUserSync()
@@ -105,7 +106,47 @@ class LoginActivity : AppCompatActivity() {
             HapticUtils.playSelection(it)
             signInWithGoogle()
         }
+        binding.btnNewtonLogin.setOnClickListener {
+            HapticUtils.playSelection(it)
+            showNewtonLoginDialog()
+        }
+    }
 
+    private fun showNewtonLoginDialog() {
+        if (isLoading) return
+        val dialogView = layoutInflater.inflate(R.layout.dialog_newton_login, null)
+        val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername)
+        val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setPositiveButton("Sign In") { dialog, _ ->
+                val email = etUsername?.text?.toString()?.trim().orEmpty()
+                val password = etPassword?.text?.toString().orEmpty()
+                if (email.isBlank() || password.isBlank()) {
+                    Toast.makeText(this, "Please enter your campus email and password", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                signInWithEmail(email, password)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel") { dialog, _ -> dialog.dismiss() }
+            .show()
+    }
+
+    private fun signInWithEmail(email: String, password: String) {
+        if (isLoading) return
+        showLoading(true, "Authenticating Newton account…")
+        auth.signInWithEmailAndPassword(email, password)
+            .addOnCompleteListener(this) { task ->
+                if (isFinishing || isDestroyed) return@addOnCompleteListener
+                if (task.isSuccessful) {
+                    handleUserSync()
+                } else {
+                    Log.w("LoginActivity", "Email sign-in failed: " + task.exception?.message)
+                    loginFailure(task.exception?.localizedMessage ?: "Invalid email or password. Please try again.")
+                }
+            }
     }
 
     private fun runEntryAnimations() {
@@ -246,6 +287,7 @@ class LoginActivity : AppCompatActivity() {
         val db = FirebaseFirestore.getInstance()
         val profile = db.collection("users").document(uid)
 
+        val detectedCollege = StudentEmailValidator.getCollegeNameFromEmail(email)
         // Only create if the server confirms the profile doesn't exist.
         // Do not serialize User here: that model includes server-only World ID fields,
         // and merging it would overwrite unrelated account state.
@@ -253,12 +295,17 @@ class LoginActivity : AppCompatActivity() {
             if (transaction.get(profile).exists()) {
                 false
             } else {
-                transaction.set(profile, mapOf(
+                val profileMap = mutableMapOf<String, Any?>(
                     "uid" to uid, "name" to name, "username" to username, "email" to email,
                     "userType" to "Student", "bio" to "", "profileImageUrl" to user.photoUrl?.toString(),
                     "uniCoins" to 100, "isOnline" to false, "isPremium" to false, "isVip" to false,
                     "isAdmin" to false, "createdAt" to FieldValue.serverTimestamp()
-                ))
+                )
+                if (detectedCollege != null) {
+                    profileMap["collegeName"] = detectedCollege
+                    profileMap["branch"] = detectedCollege
+                }
+                transaction.set(profile, profileMap)
                 true
             }
         }.addOnCompleteListener { task ->

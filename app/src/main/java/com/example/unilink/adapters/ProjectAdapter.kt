@@ -1,13 +1,17 @@
 package com.example.unilink.adapters
 
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.example.unilink.R
 import com.example.unilink.databinding.ItemProjectBinding
 import com.example.unilink.models.Project
+import com.example.unilink.utils.ImageLoaderUtils
 import com.google.firebase.auth.FirebaseAuth
 
 class ProjectAdapter(
@@ -24,44 +28,55 @@ class ProjectAdapter(
     override fun onBindViewHolder(holder: ProjectViewHolder, position: Int) {
         val project = getItem(position)
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-        
+
         holder.binding.tvProjectTitle.text = project.displayTitle
         holder.binding.tvProjectDescription.text = project.description ?: ""
-        holder.binding.tvProjectStatus.text = project.status ?: "Open"
-        holder.binding.tvProgressPercent.text = "Progress: ${project.progress}%"
+        holder.binding.tvProgressPercent.text = "${project.progress}%"
         holder.binding.projectProgress.progress = project.progress
         holder.binding.tvTeamCount.text = "${project.members.size}/${project.effectiveMaxMembers}"
-        
+
+        // Owner/Lead display
+        val leadName = if (!project.ownerName.isNullOrBlank()) project.ownerName else "Project Lead"
+        holder.binding.tvOwnerName.text = "Lead: $leadName"
+        ImageLoaderUtils.loadSmartImage(
+            imageView = holder.binding.ivOwnerAvatar,
+            url = null,
+            placeholderRes = R.drawable.ic_profile_placeholder,
+            isCircle = true,
+            fallbackName = leadName
+        )
+
         // Website Source Badge
         if (project.source == "newtonslobby") {
             holder.binding.tvSourceBadge.visibility = View.VISIBLE
         } else {
             holder.binding.tvSourceBadge.visibility = View.GONE
         }
-        
+
         // Show Skills
-        val skills = project.skillsRequired
+        val skills = if (!project.skillsRequired.isNullOrEmpty()) project.skillsRequired!! else project.skills ?: emptyList()
         if (!skills.isNullOrEmpty()) {
             holder.binding.tvProjectSkills.visibility = View.VISIBLE
-            holder.binding.tvProjectSkills.text = "Skills: ${skills.joinToString(", ")}"
+            holder.binding.tvProjectSkills.text = "⚡ STACK: ${skills.joinToString(" • ")}"
+        } else if (!project.tags.isNullOrEmpty()) {
+            holder.binding.tvProjectSkills.visibility = View.VISIBLE
+            holder.binding.tvProjectSkills.text = "⚡ TAGS: ${project.tags!!.joinToString(" • ")}"
         } else {
-            holder.binding.tvProjectSkills.visibility = android.view.View.GONE
+            holder.binding.tvProjectSkills.visibility = View.GONE
         }
-        
-        val context = holder.itemView.context
-        
+
         // Boosted Badge logic
         val isBoosted = project.boostUntil != null && project.boostUntil!!.after(java.util.Date())
         if (isBoosted) {
-            holder.binding.tvProjectStatus.setBackgroundResource(com.example.unilink.R.drawable.bg_tag)
-            holder.binding.tvProjectStatus.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#FFD700"))
-            holder.binding.tvProjectStatus.text = "BOOSTED"
-            holder.binding.tvProjectStatus.setTextColor(android.graphics.Color.BLACK)
-        } else {
-            holder.binding.tvProjectStatus.setBackgroundResource(com.example.unilink.R.drawable.bg_tag)
+            holder.binding.tvProjectStatus.setBackgroundResource(R.drawable.bg_boosted_badge)
             holder.binding.tvProjectStatus.backgroundTintList = null
+            holder.binding.tvProjectStatus.text = "⚡ BOOSTED"
+            holder.binding.tvProjectStatus.setTextColor(Color.WHITE)
+        } else {
+            holder.binding.tvProjectStatus.setBackgroundResource(R.drawable.bg_tag)
+            holder.binding.tvProjectStatus.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1A22C55E"))
             holder.binding.tvProjectStatus.text = project.status ?: "Open"
-            holder.binding.tvProjectStatus.setTextColor(androidx.core.content.ContextCompat.getColor(context, android.R.color.holo_blue_bright))
+            holder.binding.tvProjectStatus.setTextColor(Color.parseColor("#22C55E"))
         }
 
         val isOwner = project.ownerId == currentUid
@@ -73,15 +88,17 @@ class ProjectAdapter(
             project.status == "Completed" -> {
                 holder.binding.btnOpen.text = "View Archive 📄"
                 holder.binding.btnOpen.isEnabled = true
-                holder.binding.btnOpen.alpha = 0.8f
+                holder.binding.btnOpen.alpha = 0.85f
             }
             isOwner -> {
-                holder.binding.btnOpen.text = "Manage / Complete ⚙️"
+                holder.binding.btnOpen.text = "Manage Project ⚙️"
                 holder.binding.btnOpen.isEnabled = true
+                holder.binding.btnOpen.alpha = 1.0f
             }
             isMember -> {
                 holder.binding.btnOpen.text = "Open Workspace 💬"
                 holder.binding.btnOpen.isEnabled = true
+                holder.binding.btnOpen.alpha = 1.0f
             }
             memberCount >= project.effectiveMaxMembers -> {
                 holder.binding.btnOpen.text = "Team Full 🔒"
@@ -91,31 +108,37 @@ class ProjectAdapter(
             isHackathon -> {
                 holder.binding.btnOpen.text = "Join Squad ⚡"
                 holder.binding.btnOpen.isEnabled = true
+                holder.binding.btnOpen.alpha = 1.0f
             }
             else -> {
                 holder.binding.btnOpen.text = "Join Team 👥"
                 holder.binding.btnOpen.isEnabled = true
+                holder.binding.btnOpen.alpha = 1.0f
             }
         }
 
-        holder.binding.btnOpen.setOnClickListener { 
+        holder.binding.btnOpen.setOnClickListener {
             val action = when {
                 project.status == "Completed" -> "view"
                 isOwner -> "manage"
                 isMember -> "open"
                 else -> "join"
             }
-            onActionClick(project, action) 
+            onActionClick(project, action)
         }
 
-        // Subtle entry animation
+        holder.itemView.setOnClickListener {
+            onActionClick(project, if (isOwner) "manage" else "open")
+        }
+
+        // Entrance animation
         holder.itemView.alpha = 0f
-        holder.itemView.translationY = 50f
+        holder.itemView.translationY = 40f
         holder.itemView.animate()
             .alpha(1f)
             .translationY(0f)
-            .setDuration(400)
-            .setStartDelay(position.toLong() * 50)
+            .setDuration(350)
+            .setStartDelay((position % 6).toLong() * 40)
             .start()
     }
 

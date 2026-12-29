@@ -23,7 +23,7 @@ internal object StudentSafety {
                 minLines = 3
             }
             val dialog = AlertDialog.Builder(screen).setTitle("Report student")
-                .setMessage("Laltesh Chaudhary reviews reports. Your account ID and the reported account ID will be included.")
+                .setMessage("Newton Student Safety & Campus Moderation Team (Lead: Laltesh Chaudhary) reviews reports within 24 hours. Your account ID and the reported account ID will be included.")
                 .setView(reason).setNegativeButton("Cancel", null).setPositiveButton("Submit report", null).show()
             dialog.getButton(-1).setOnClickListener {
                 val detail = reason.text.toString().trim()
@@ -42,7 +42,7 @@ internal object StudentSafety {
         }
         if (reportOnly) return report()
         AlertDialog.Builder(screen).setTitle("Report or block")
-            .setItems(arrayOf("Report to Laltesh Chaudhary", "Block direct messages")) { _, index ->
+            .setItems(arrayOf("Report to Campus Safety Team", "Block direct messages")) { _, index ->
                 if (index == 0) report()
                 else AlertDialog.Builder(screen).setTitle("Block this student?")
                     .setMessage("This stops new direct messages between you. Shared groups remain visible. You can unblock in Settings.")

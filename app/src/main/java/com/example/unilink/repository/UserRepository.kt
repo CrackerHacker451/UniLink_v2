@@ -1,6 +1,7 @@
 package com.example.unilink.repository
 
 import com.example.unilink.models.User
+import com.example.unilink.utils.StudentEmailValidator
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -171,20 +172,26 @@ class UserRepository {
         u.username = if (username.isNotEmpty()) username else u.name.lowercase().replace(" ", "")
 
         val college = doc.getString("collegeName") ?: doc.getString("college") ?: doc.getString("schoolName") ?: doc.getString("school") ?: u.collegeName
-        u.collegeName = college
+        val detectedCollege = StudentEmailValidator.getCollegeNameFromEmail(email)
+        u.collegeName = if (!college.isNullOrEmpty()) college else detectedCollege ?: "Campus Member"
 
         val branch = doc.getString("branch") 
             ?: doc.getString("department") 
             ?: doc.getString("major") 
             ?: u.branch
 
-        u.branch = if (!branch.isNullOrEmpty()) branch else if (email.contains("nl-lobby") || colName.contains("nl") || colName.contains("newton")) "Newton's Lobby" else "Campus Member"
+        u.branch = if (!branch.isNullOrEmpty()) branch else if (detectedCollege != null) detectedCollege else if (email.contains("nl-lobby") || colName.contains("nl") || colName.contains("newton")) "Newton's Lobby" else "Campus Member"
 
         val profilePic = doc.getString("profileImageUrl") 
             ?: doc.getString("avatar") 
             ?: doc.getString("photoUrl") 
             ?: doc.getString("image") 
             ?: doc.getString("profile_pic")
+            ?: doc.getString("photo_url")
+            ?: doc.getString("userAvatar")
+            ?: doc.getString("userPhoto")
+            ?: doc.getString("authorAvatarUrl")
+            ?: doc.getString("userAvatarUrl")
             ?: u.profileImageUrl
 
         u.profileImageUrl = profilePic
@@ -276,14 +283,7 @@ class UserRepository {
     }
 
     private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val r = 6371
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-                Math.sin(dLon / 2) * Math.sin(dLon / 2)
-        val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-        return r * c
+        return com.example.unilink.utils.CampusClusterManager.calculateDistanceKm(lat1, lon1, lat2, lon2)
     }
 
     fun saveUser(user: User, onComplete: (Boolean) -> Unit) {

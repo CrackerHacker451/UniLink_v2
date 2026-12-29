@@ -2,15 +2,15 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    style="@style/CardView.Professional"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="4dp"
+    android:layout_marginHorizontal="6dp"
     android:layout_marginVertical="8dp"
-    app:cardCornerRadius="20dp"
-    app:cardElevation="4dp"
-    app:strokeWidth="1dp"
-    app:strokeColor="?attr/borderStrokeColor">
+    app:cardBackgroundColor="?attr/cardBackgroundColor"
+    app:cardCornerRadius="22dp"
+    app:cardElevation="3dp"
+    app:strokeColor="?attr/borderStrokeColor"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -33,34 +33,77 @@
 
                 <TextView
                     android:id="@+id/tvSourceBadge"
-                    style="@style/ChipTag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_tag"
+                    android:backgroundTint="#1F2937"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
                     android:text="🌐 Web"
+                    android:textColor="#38BDF8"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
                     android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/tvProjectStatus"
-                    style="@style/ChipTag"
-                    android:text="Open"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_tag"
                     android:backgroundTint="#1A22C55E"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:text="Open"
                     android:textColor="#22C55E"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="4dp" />
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/tvProjectTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_toStartOf="@id/layoutBadges"
                 android:layout_alignParentStart="true"
                 android:layout_marginEnd="12dp"
-                style="@style/TextHeading"
-                android:textSize="17sp"
+                android:layout_toStartOf="@id/layoutBadges"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="?attr/textPrimaryColor"
+                android:textSize="18sp"
                 android:textStyle="bold"
                 tools:text="Autonomous AI Campus Research Assistant" />
 
         </RelativeLayout>
+
+        <!-- Owner Lead Row -->
+        <LinearLayout
+            android:id="@+id/llOwnerRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/ivOwnerAvatar"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:contentDescription="Owner Avatar"
+                android:src="@drawable/ic_profile_placeholder" />
+
+            <TextView
+                android:id="@+id/tvOwnerName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?attr/textSecondaryColor"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                tools:text="Lead: Alex Rivers • S-VYASA" />
+        </LinearLayout>
 
         <!-- Project Description -->
         <TextView
@@ -68,9 +111,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            style="@style/TextBody"
-            android:maxLines="3"
             android:ellipsize="end"
+            android:lineSpacingExtra="3dp"
+            android:maxLines="3"
+            android:textColor="?attr/textSecondaryColor"
             android:textSize="13sp"
             tools:text="Building an on-device local RAG system using LiteRT and Gemini Nano to assist university students with research queries." />
 
@@ -80,12 +124,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="KOTLIN • JETPACK COMPOSE • LITERT"
-            android:textColor="?attr/accentColor"
+            android:background="@drawable/bg_skill_chip"
+            android:letterSpacing="0.03"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:text="⚡ KOTLIN • JETPACK COMPOSE • LITERT"
+            android:textColor="#38BDF8"
             android:textSize="11sp"
             android:textStyle="bold"
-            android:letterSpacing="0.06"
-            android:visibility="gone" />
+            android:visibility="gone"
+            tools:visibility="visible" />
 
         <!-- Progress & Team Capacity Meter -->
         <LinearLayout
@@ -100,35 +148,40 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical">
+
                 <RelativeLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp">
+                    android:layout_marginBottom="6dp">
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        style="@style/TextSubheading"
-                        android:textSize="11sp"
-                        android:text="Milestone Progress" />
+                        android:text="MILESTONE PROGRESS"
+                        android:textColor="?attr/textSecondaryColor"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+
                     <TextView
                         android:id="@+id/tvProgressPercent"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
-                        style="@style/TextHeading"
+                        android:textColor="?attr/textPrimaryColor"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         tools:text="75%" />
                 </RelativeLayout>
+
                 <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/projectProgress"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:progress="75"
                     app:indicatorColor="?attr/accentColor"
                     app:trackColor="?attr/tagBackgroundColor"
                     app:trackCornerRadius="6dp"
-                    app:trackThickness="8dp"
-                    android:progress="75" />
+                    app:trackThickness="7dp" />
             </LinearLayout>
 
             <!-- Team Slot Counter Pill -->
@@ -136,25 +189,29 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
-                android:background="?attr/tagBackgroundColor"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp"
+                android:background="@drawable/bg_tag"
+                android:backgroundTint="?attr/tagBackgroundColor"
                 android:gravity="center"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="6dp">
+
                 <TextView
                     android:id="@+id/tvTeamCount"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    style="@style/TextHeading"
-                    android:textSize="15sp"
+                    android:textColor="?attr/textPrimaryColor"
+                    android:textSize="14sp"
                     android:textStyle="bold"
                     tools:text="3/4" />
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    style="@style/TextSubheading"
+                    android:text="SLOTS"
+                    android:textColor="?attr/textSecondaryColor"
                     android:textSize="9sp"
-                    android:text="TEAM SLOTS" />
+                    android:textStyle="bold" />
             </LinearLayout>
 
         </LinearLayout>
@@ -162,14 +219,18 @@
         <!-- Action Button -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpen"
-            style="@style/PrimaryButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
             android:layout_marginTop="16dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:text="Join Project"
             android:textAllCaps="false"
+            android:textColor="@color/white"
+            android:textSize="13sp"
             android:textStyle="bold"
-            app:cornerRadius="14dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp" />
+            app:backgroundTint="?attr/accentColor"
+            app:cornerRadius="16dp" />
 
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
