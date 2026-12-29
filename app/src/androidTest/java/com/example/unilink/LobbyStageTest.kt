@@ -32,6 +32,18 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+// Install endpoints before any screen or repository can start a query.
+class LobbyRunner : androidx.test.runner.AndroidJUnitRunner() {
+    override fun callApplicationOnCreate(app: android.app.Application) {
+        super.callApplicationOnCreate(app)
+        if (FirebaseApp.getInstance().options.projectId == "demo-lobby-ui") {
+            FirebaseAuth.getInstance().useEmulator("10.0.2.2", 9099)
+            FirebaseFirestore.getInstance().useEmulator("10.0.2.2", 8080)
+            FirebaseStorage.getInstance().useEmulator("10.0.2.2", 9199)
+        }
+    }
+}
+
 @RunWith(AndroidJUnit4::class)
 class LobbyStageTest {
     private fun <T> Task<T>.waitResult(): T = Tasks.await(this, 45, TimeUnit.SECONDS)
@@ -50,9 +62,7 @@ class LobbyStageTest {
         assumeTrue(FirebaseApp.getInstance().options.projectId == "demo-lobby-ui")
         val auth = FirebaseAuth.getInstance()
         val db = FirebaseFirestore.getInstance()
-        auth.useEmulator("10.0.2.2", 9099)
-        db.useEmulator("10.0.2.2", 8080)
-        FirebaseStorage.getInstance().useEmulator("10.0.2.2", 9199)
+        assertEquals("10.0.2.2:8080", db.firestoreSettings.host)
         auth.signOut()
         fun login() {
             auth.signInWithEmailAndPassword("fixture@example.invalid", "test-fixture-only").waitResult()
