@@ -3,6 +3,9 @@ const fs = require('node:fs')
 const project = 'demo-lobby-ui'
 if (process.env.GITHUB_ACTIONS !== 'true') throw Error('CI only')
 if (process.argv[2] === 'prepare') {
+  const config = JSON.parse(fs.readFileSync('firebase.json','utf8'))
+  config.emulators = {auth:{port:9099}, firestore:{port:8080}, storage:{port:9199}, ui:{enabled:false}}
+  fs.writeFileSync('firebase.lobby-ci.json',JSON.stringify(config))
   const file = 'app/google-services.json'
   const data = JSON.parse(fs.readFileSync(file, 'utf8'))
   data.project_info.project_id = project

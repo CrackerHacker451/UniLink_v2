@@ -180,7 +180,7 @@
                     app:boxCornerRadiusTopStart="12dp">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etCollegeName"
+                        android:id="@+id/etCollegeName" android:inputType="textCapWords"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="?attr/textPrimaryColor" />
@@ -205,7 +205,7 @@
                         app:boxCornerRadiusTopStart="12dp">
 
                         <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etBranch"
+                            android:id="@+id/etBranch" android:inputType="textCapWords"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textColor="?attr/textPrimaryColor" />
@@ -224,7 +224,7 @@
                         app:boxCornerRadiusTopStart="12dp">
 
                         <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etYear"
+                            android:id="@+id/etYear" android:inputType="text"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textColor="?attr/textPrimaryColor" />
@@ -252,7 +252,7 @@
                     app:boxCornerRadiusTopStart="12dp">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etSchoolName"
+                        android:id="@+id/etSchoolName" android:inputType="textCapWords"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="?attr/textPrimaryColor" />
@@ -298,7 +298,7 @@
                     app:boxCornerRadiusTopStart="12dp">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etCity"
+                        android:id="@+id/etCity" android:inputType="textCapWords"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="?attr/textPrimaryColor" />
@@ -317,7 +317,7 @@
                     app:boxCornerRadiusTopStart="12dp">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etState"
+                        android:id="@+id/etState" android:inputType="textCapWords"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textColor="?attr/textPrimaryColor" />
@@ -383,7 +383,7 @@
                 app:boxCornerRadiusTopStart="12dp">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etSkills"
+                    android:id="@+id/etSkills" android:inputType="textCapWords"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />
@@ -401,7 +401,7 @@
                 app:boxCornerRadiusTopStart="12dp">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etGoals"
+                    android:id="@+id/etGoals" android:inputType="textCapSentences|textMultiLine"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />

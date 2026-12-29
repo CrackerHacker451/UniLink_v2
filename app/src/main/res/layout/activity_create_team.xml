@@ -18,7 +18,7 @@
             android:layout_height="?attr/actionBarSize"
             app:navigationIcon="?attr/homeAsUpIndicator"
             app:navigationIconTint="?attr/textPrimaryColor"
-            app:title="@string/create_team_session"
+            app:title="Create team"
             app:titleCentered="true"
             app:titleTextColor="?attr/textPrimaryColor" />
     </com.google.android.material.appbar.AppBarLayout>
@@ -131,7 +131,7 @@
                 app:hintTextColor="?attr/accentColor">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etRequiredSkills"
+                    android:id="@+id/etRequiredSkills" android:inputType="textCapWords"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />
@@ -175,7 +175,7 @@
                 app:hintTextColor="?attr/accentColor">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etTags"
+                    android:id="@+id/etTags" android:inputType="textNoSuggestions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />

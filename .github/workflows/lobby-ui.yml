@@ -4,6 +4,7 @@ on:
     paths:
       - 'app/src/androidTest/**'
       - '.github/workflows/lobby-ui.yml'
+      - '.github/scripts/lobby-stage.*'
 permissions:
   contents: read
 jobs:
