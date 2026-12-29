@@ -107,11 +107,14 @@ class LobbyStageTest {
             until("profile loaded") { it.findViewById<View>(R.id.btnSaveProfile).isEnabled }
         }
         editor().use { screen ->
+            screen.until("editor window") { it.hasWindowFocus() }
             screen.onActivity {
                 it.findViewById<EditText>(R.id.etBio).setText("Cancel this")
                 it.onBackPressedDispatcher.onBackPressed()
             }
-            onView(withText("Discard")).perform(click())
+            onView(withText("Discard"))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog())
+                .perform(click())
         }
         editor().use { screen ->
             screen.onActivity {
