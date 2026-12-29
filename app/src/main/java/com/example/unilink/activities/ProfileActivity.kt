@@ -51,6 +51,17 @@ class ProfileActivity : AppCompatActivity() {
 
         currentUid = intent.getStringExtra("userId") ?: auth.currentUser?.uid
 
+        binding.retryProfileView.setOnClickListener {
+            binding.retryProfileView.visibility = View.GONE
+            binding.tvName.text = "Loading profile…"
+            if (currentUid == auth.uid) {
+                currentUserListener?.remove()
+                observeCurrentProfile()
+            } else {
+                profileListener?.remove()
+                currentUid?.let { observeOtherProfile(it) }
+            }
+        }
         observeCurrentProfile()
 
         val isSelf = (currentUid == auth.currentUser?.uid)
@@ -165,7 +176,7 @@ class ProfileActivity : AppCompatActivity() {
             if (_binding == null) return@observeCurrentUser
             currentUser = user
             if (currentUid == auth.currentUser?.uid) {
-                user?.let { populateUI(it) }
+                renderProfile(user)
             } else {
                 currentUid?.let { setupLinkButton(it) }
             }
@@ -175,7 +186,7 @@ class ProfileActivity : AppCompatActivity() {
     private fun observeOtherProfile(uid: String) {
         profileListener = userRepository.observeUser(uid) { user ->
             if (_binding == null) return@observeUser
-            user?.let { populateUI(it) }
+            renderProfile(user)
         }
     }
 
@@ -186,6 +197,12 @@ class ProfileActivity : AppCompatActivity() {
             HapticUtils.playSelection(it)
             if (isLinked) userRepository.unlinkUser(uid) { } else userRepository.linkUser(uid) { }
         }
+    }
+
+    private fun renderProfile(user: User?) {
+        binding.retryProfileView.visibility = if (user == null) View.VISIBLE else View.GONE
+        if (user == null) binding.tvName.text = "Profile unavailable"
+        else populateUI(user)
     }
 
     private fun populateUI(user: User) {
@@ -201,11 +218,11 @@ class ProfileActivity : AppCompatActivity() {
             url = user.profileImageUrl,
             placeholderRes = R.drawable.ic_profile_placeholder,
             isCircle = true,
-            fallbackName = user.name
+            fallbackName = null
         )
 
         // University Details
-        val college = user.collegeName ?: user.schoolName
+        val college = user.collegeName?.takeIf { it.isNotBlank() } ?: user.schoolName
         if (!college.isNullOrEmpty()) {
             binding.tvDetail1.text = college
             binding.tvDetail1.visibility = View.VISIBLE
@@ -222,7 +239,7 @@ class ProfileActivity : AppCompatActivity() {
         }
 
         if (!user.city.isNullOrEmpty() || !user.state.isNullOrEmpty()) {
-            val location = listOfNotNull(user.city, user.state).joinToString(", ")
+            val location = listOf(user.city, user.state).filter { it.isNotBlank() }.joinToString(", ")
             binding.tvLocation.text = location
             binding.tvLocation.visibility = View.VISIBLE
         } else {
@@ -240,12 +257,10 @@ class ProfileActivity : AppCompatActivity() {
             binding.tvWorldIdStatus.text = "Human Verified 🌐"
             binding.cardWorldIdBadge.setCardBackgroundColor(android.graphics.Color.parseColor("#1F10B981"))
             binding.cardWorldIdBadge.strokeColor = android.graphics.Color.parseColor("#10B981")
-            binding.tvWorldIdStatus.setTextColor(android.graphics.Color.parseColor("#10B981"))
         } else {
             binding.tvWorldIdStatus.text = "Verify Human Uniqueness 🌐"
             binding.cardWorldIdBadge.setCardBackgroundColor(android.graphics.Color.parseColor("#1F06B6D4"))
             binding.cardWorldIdBadge.strokeColor = android.graphics.Color.parseColor("#06B6D4")
-            binding.tvWorldIdStatus.setTextColor(android.graphics.Color.parseColor("#06B6D4"))
         }
 
         if (user.uid != auth.currentUser?.uid) {

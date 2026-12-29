@@ -6,17 +6,13 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import coil.transform.CircleCropTransformation
 import com.example.unilink.R
 import com.example.unilink.databinding.ActivityProfileSetupBinding
 import com.example.unilink.models.User
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.ImageLoaderUtils
 import com.example.unilink.utils.ThemeUtils
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationServices
 import com.google.firebase.auth.FirebaseAuth
-import java.util.Locale
 
 class ProfileSetupActivity : AppCompatActivity() {
 
@@ -42,6 +38,10 @@ class ProfileSetupActivity : AppCompatActivity() {
     private fun status(message: String) {
         binding.profileStatus.text = message
         binding.profileStatus.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+        if (message.isNotBlank()) binding.profileStatus.post {
+            val view = binding.profileStatus
+            view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height))
+        }
     }
 
     private var existingUser: User? = null
@@ -104,7 +104,11 @@ class ProfileSetupActivity : AppCompatActivity() {
         }
 
         binding.btnPickImage.setOnClickListener {
-            pickImageLauncher.launch("image/*")
+            try {
+                pickImageLauncher.launch("image/*")
+            } catch (_: android.content.ActivityNotFoundException) {
+                status("No image picker available. You can still save without a new photo.")
+            }
         }
 
         binding.btnSaveProfile.setOnClickListener {
@@ -194,7 +198,7 @@ class ProfileSetupActivity : AppCompatActivity() {
         binding.etSkills.setText(user.skills?.joinToString(", "))
         binding.etGoals.setText(user.goals)
 
-        if (user.userType == "School" || (!user.schoolName.isNullOrBlank() && user.collegeName.isNullOrBlank())) {
+        if (user.collegeName.isNullOrBlank() && (user.userType == "School" || !user.schoolName.isNullOrBlank())) {
             binding.rbSchool.isChecked = true
             binding.etSchoolName.setText(user.schoolName)
         } else {
@@ -209,7 +213,7 @@ class ProfileSetupActivity : AppCompatActivity() {
             url = user.profileImageUrl,
             placeholderRes = R.drawable.ic_profile_placeholder,
             isCircle = true,
-            fallbackName = user.name
+            fallbackName = null
         )
     }
 

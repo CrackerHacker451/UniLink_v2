@@ -97,7 +97,7 @@
                         android:gravity="center_vertical">
 
                         <TextView
-                            android:id="@+id/tvName"
+                            android:id="@+id/tvName" android:accessibilityLiveRegion="polite" android:text="Loading profile…"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="?attr/textPrimaryColor"
@@ -117,6 +117,14 @@
                             tools:visibility="visible"
                             android:contentDescription="Premium Badge" />
                     </LinearLayout>
+
+                    <Button
+                        android:id="@+id/retryProfileView"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="Retry loading profile"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/tvUsername"
@@ -152,7 +160,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="4dp"
-                                android:text="IDKit World ID Verified"
+                                android:text="Checking verification…"
                                 android:textColor="?attr/textPrimaryColor"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -584,7 +592,7 @@
                     android:layout_height="wrap_content" android:minHeight="52dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:text="Link UP"
+                    android:text="Link"
                     android:textAllCaps="false"
                     android:textStyle="bold"
                     android:textSize="12sp"

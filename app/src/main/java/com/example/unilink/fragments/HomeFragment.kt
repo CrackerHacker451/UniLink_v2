@@ -139,6 +139,7 @@ class HomeFragment : Fragment() {
 
     private fun setupRefreshLayout() {
         binding.swipeRefreshHome.apply {
+            setOnChildScrollUpCallback { _, _ -> binding.rvActivityFeed.canScrollVertically(-1) }
             setOnRefreshListener {
                 expandingFeed = false
                 fetchFeed()
