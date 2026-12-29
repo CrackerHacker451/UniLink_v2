@@ -27,15 +27,10 @@ class CreateTeamActivity : AppCompatActivity() {
         binding = ActivityCreateTeamBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
-            val systemBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, 0, systemBars.right, systemBars.bottom)
-            insets
-        }
-
+        binding.root.fitForm()
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         binding.btnAiSuggest.setOnClickListener {
             binding.btnAiSuggest.isEnabled = false
@@ -50,7 +45,9 @@ class CreateTeamActivity : AppCompatActivity() {
                     binding.etRequiredSkills.setText("Kotlin, Python, Firebase, Machine Learning")
                     binding.etTags.setText("AI, Mobile, OpenSource, Hackathon")
                     Toast.makeText(this@CreateTeamActivity, "✨ AI Project Idea generated!", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                    Toast.makeText(this@CreateTeamActivity, "Idea unavailable. Try again or enter your own.", Toast.LENGTH_SHORT).show()
+                }
                 binding.btnAiSuggest.isEnabled = true
             }
         }
@@ -103,18 +100,18 @@ class CreateTeamActivity : AppCompatActivity() {
         val skillsString = binding.etRequiredSkills.text.toString().trim()
         val tagsString = binding.etTags.text.toString().trim()
 
-        if (title.isEmpty()) {
-            binding.etTeamTitle.error = getString(R.string.title_required)
-            return
-        }
-        if (description.isEmpty()) {
-            binding.etTeamDescription.error = getString(R.string.description_required)
-            return
-        }
+        if (binding.etTeamTitle.invalid(FormChecks.title(title))) return
+        if (binding.etTeamDescription.invalid(FormChecks.description(description))) return
 
         val skills = skillsString.split(",").asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val tags = tagsString.split(",").asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        val teamSize = binding.etTeamSize.text.toString().trim().toIntOrNull() ?: 4
+        if (binding.etRequiredSkills.invalid(FormChecks.entries(skills.size))) return
+        val teamSize = FormChecks.size(binding.etTeamSize.text.toString())
+        if (teamSize == null) {
+            binding.etTeamSize.invalid("Enter a team size from 2 to 20")
+            return
+        }
+        if (binding.etTags.invalid(FormChecks.entries(tags.size))) return
 
         showSelfieCheckTeamGate {
             binding.btnCreateTeam.isEnabled = false

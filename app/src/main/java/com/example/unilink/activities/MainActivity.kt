@@ -122,7 +122,16 @@ class MainActivity : AppCompatActivity() {
         com.example.unilink.services.FcmService.subscribeToGlobalUpdates()
         refreshFcmTokenOnLaunch()
         checkForAppUpdates()
-        openCampusDestination(intent)
+        if (savedInstanceState == null) openCampusDestination(intent)
+        else pendingChat = savedInstanceState.getString("pending_chat")
+    }
+
+    private var pendingChat: String? = null
+    private var checkingChat = false
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if (::binding.isInitialized && !checkingChat) pendingChat?.let { openSharedChat(it) }
     }
 
     private fun openCampusDestination(source: Intent) {
@@ -133,6 +142,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val route = com.example.unilink.utils.CampusLink.consume(source) ?: return
+        pendingChat = null
         when (route) {
             "teams" -> startActivity(Intent(this, TeamSquadsHubActivity::class.java))
             "clubs" -> startActivity(Intent(this, ClubsActivity::class.java))
@@ -150,10 +160,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun openSharedChat(chatId: String) {
         val uid = auth.currentUser?.uid ?: return
+        pendingChat = chatId
+        checkingChat = true
         com.google.firebase.firestore.FirebaseFirestore.getInstance()
             .collection("chats").document(chatId)
             .get(com.google.firebase.firestore.Source.SERVER)
             .addOnCompleteListener(this) { task ->
+                if (pendingChat != chatId) return@addOnCompleteListener
+                checkingChat = false
+                pendingChat = null
                 if (isFinishing || isDestroyed || auth.currentUser?.uid != uid) return@addOnCompleteListener
                 if (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed()) return@addOnCompleteListener
                 val doc = if (task.isSuccessful) task.result else null
@@ -281,6 +296,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         if (::binding.isInitialized) outState.putInt("main_tab", binding.bottomNavigation.selectedItemId)
+        outState.putString("pending_chat", pendingChat)
         super.onSaveInstanceState(outState)
     }
 
@@ -453,6 +469,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         unreadChatListener?.remove()
         unreadChatListener = null
+        checkingChat = false
         super.onStop()
     }
 

@@ -6,29 +6,50 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import coil.transform.CircleCropTransformation
 import com.example.unilink.R
 import com.example.unilink.databinding.ActivityProfileSetupBinding
 import com.example.unilink.models.User
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.ImageLoaderUtils
 import com.example.unilink.utils.ThemeUtils
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationServices
 import com.google.firebase.auth.FirebaseAuth
-import java.util.Locale
 
 class ProfileSetupActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProfileSetupBinding
     private val auth = FirebaseAuth.getInstance()
     private val userRepository = UserRepository()
-    private val storageRepository = com.example.unilink.repository.StorageRepository()
+    private val editor by lazy { androidx.lifecycle.ViewModelProvider(this)[ProfileSaveModel::class.java] }
+    private var original: List<String>? = null
+    private val inputs get() = with(binding) {
+        listOf(etFullName, etUsername, etBio, etCity, etState, etSkills, etGoals,
+            etSchoolName, etCollegeName, etBranch, etYear)
+    }
+
+    private fun values() = inputs.map { it.text.toString() } + binding.rbCollege.isChecked.toString()
+    private fun editable(enabled: Boolean) {
+        inputs.forEach { it.isEnabled = enabled }
+        binding.rbCollege.isEnabled = enabled
+        binding.rbSchool.isEnabled = enabled
+        binding.btnPickImage.isEnabled = enabled
+        binding.btnSaveProfile.isEnabled = enabled
+    }
+
+    private fun status(message: String) {
+        binding.profileStatus.text = message
+        binding.profileStatus.visibility = if (message.isBlank()) View.GONE else View.VISIBLE
+        if (message.isNotBlank()) binding.profileStatus.post {
+            val view = binding.profileStatus
+            view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height))
+        }
+    }
+
     private var existingUser: User? = null
     
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
             selectedImageUri = it
+            status("Photo selected. Save to apply it.")
             ImageLoaderUtils.loadSmartImage(
                 imageView = binding.ivSetupAvatar,
                 url = it.toString(),
@@ -47,9 +68,30 @@ class ProfileSetupActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.btnGetLocation.visibility = View.GONE
-        binding.btnSaveProfile.isEnabled = false
-
-        loadExistingProfile()
+        binding.root.fitForm()
+        binding.toolbar.title = if (intent.getBooleanExtra("firstSetup", false)) "Complete profile" else "Edit profile"
+        binding.toolbar.setNavigationIcon(R.drawable.ic_lobby_up)
+        binding.toolbar.navigationContentDescription = "Back"
+        binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (editor.state.value == ProfileSaveModel.State.SAVING) {
+                    status("Saving in progress. Leaving will not cancel the save.")
+                }
+                if (original == null || (original == values() && selectedImageUri == null)) {
+                    finish()
+                    return
+                }
+                val saving = editor.state.value == ProfileSaveModel.State.SAVING
+                androidx.appcompat.app.AlertDialog.Builder(this@ProfileSetupActivity)
+                    .setMessage(if (saving) "Save is still pending. Leave without waiting?" else "Discard unsaved profile changes?")
+                    .setNegativeButton(if (saving) "Wait" else "Keep editing", null)
+                    .setPositiveButton(if (saving) "Leave" else "Discard") { _, _ -> finish() }.show()
+            }
+        })
+        inputs.forEach { it.isSaveEnabled = false }
+        binding.rbCollege.isSaveEnabled = false
+        binding.rbSchool.isSaveEnabled = false
 
         binding.rgUserType.setOnCheckedChangeListener { _, checkedId ->
             if (checkedId == binding.rbCollege.id) {
@@ -62,33 +104,86 @@ class ProfileSetupActivity : AppCompatActivity() {
         }
 
         binding.btnPickImage.setOnClickListener {
-            pickImageLauncher.launch("image/*")
+            try {
+                pickImageLauncher.launch("image/*")
+            } catch (_: android.content.ActivityNotFoundException) {
+                status("No image picker available. You can still save without a new photo.")
+            }
         }
 
         binding.btnSaveProfile.setOnClickListener {
             saveProfile()
         }
 
-        startAnimations()
+        binding.retryProfile.setOnClickListener { loadExistingProfile() }
+        editor.state.observe(this) { state ->
+            if (existingUser == null) return@observe
+            renderSave(state)
+        }
+        if (savedInstanceState?.getString("owner") == auth.uid && auth.uid != null) {
+            editor.draft = savedInstanceState?.getStringArrayList("fields")
+            selectedImageUri = savedInstanceState?.getString("photo")?.let { Uri.parse(it) }
+        }
+        loadExistingProfile()
     }
 
-    private fun startAnimations() {
-        val pulse = android.view.animation.AnimationUtils.loadAnimation(this, R.anim.pulse)
-        binding.btnSaveProfile.startAnimation(pulse)
+    override fun onSaveInstanceState(outState: Bundle) {
+        existingUser?.let {
+            outState.putString("owner", it.uid)
+            outState.putStringArrayList("fields", ArrayList(values()))
+            outState.putString("photo", selectedImageUri?.toString())
+        }
+        super.onSaveInstanceState(outState)
     }
 
     private fun loadExistingProfile() {
-        val uid = auth.currentUser?.uid ?: return
+        editable(false)
+        binding.retryProfile.visibility = View.GONE
+        val uid = auth.uid
+        if (uid == null) {
+            status("Sign in again to edit your profile.")
+            return
+        }
+        status("Loading profile…")
         binding.progressBar.visibility = View.VISIBLE
         userRepository.getUserById(uid) { user ->
             if (isFinishing || isDestroyed) return@getUserById
             binding.progressBar.visibility = View.GONE
-            if (user != null) {
-                existingUser = user
-                populateFields(user)
-                binding.btnSaveProfile.isEnabled = true
-            } else {
-                Toast.makeText(this, "Could not load your profile. Reopen it when connected.", Toast.LENGTH_LONG).show()
+            if (user == null || user.uid != uid || auth.uid != uid) {
+                status("Could not load your profile. Check your connection and retry.")
+                binding.retryProfile.visibility = View.VISIBLE
+                return@getUserById
+            }
+            existingUser = user
+            populateFields(user)
+            original = values()
+            editor.draft?.takeIf { it.size == inputs.size + 1 }?.let { draft ->
+                inputs.forEachIndexed { index, field -> field.setText(draft[index]) }
+                binding.rgUserType.check(if (draft.last().toBoolean()) binding.rbCollege.id else binding.rbSchool.id)
+                selectedImageUri?.let { ImageLoaderUtils.loadSmartImage(binding.ivSetupAvatar, it.toString(), isCircle = true) }
+            }
+            editor.draft = null
+            renderSave(editor.state.value ?: ProfileSaveModel.State.IDLE)
+        }
+    }
+
+    private fun renderSave(state: ProfileSaveModel.State) {
+        val saving = state == ProfileSaveModel.State.SAVING
+        editable(!saving)
+        binding.progressBar.visibility = if (saving) View.VISIBLE else View.GONE
+        binding.btnSaveProfile.text = if (saving) "Saving…" else "Save changes"
+        when (state) {
+            ProfileSaveModel.State.IDLE -> status("")
+            ProfileSaveModel.State.SAVING -> status("Saving profile…")
+            ProfileSaveModel.State.UPLOAD_FAILED -> status("Photo upload failed. Choose another photo or tap Save changes to retry.")
+            ProfileSaveModel.State.FAILED -> status("Profile could not be saved. Your edits are here. Check your connection and try again.")
+            ProfileSaveModel.State.SAVED -> {
+                if (auth.uid != existingUser?.uid || isFinishing) return
+                Toast.makeText(this, "Profile saved", Toast.LENGTH_SHORT).show()
+                if (intent.getBooleanExtra("firstSetup", false) || com.example.unilink.utils.CampusLink.destination(intent) != null) {
+                    startActivity(com.example.unilink.utils.CampusLink.forward(intent, android.content.Intent(this, MainActivity::class.java)))
+                }
+                finish()
             }
         }
     }
@@ -103,7 +198,7 @@ class ProfileSetupActivity : AppCompatActivity() {
         binding.etSkills.setText(user.skills?.joinToString(", "))
         binding.etGoals.setText(user.goals)
 
-        if (user.userType == "School" || (!user.schoolName.isNullOrBlank() && user.collegeName.isNullOrBlank())) {
+        if (user.collegeName.isNullOrBlank() && (user.userType == "School" || !user.schoolName.isNullOrBlank())) {
             binding.rbSchool.isChecked = true
             binding.etSchoolName.setText(user.schoolName)
         } else {
@@ -118,7 +213,7 @@ class ProfileSetupActivity : AppCompatActivity() {
             url = user.profileImageUrl,
             placeholderRes = R.drawable.ic_profile_placeholder,
             isCircle = true,
-            fallbackName = user.name
+            fallbackName = null
         )
     }
 
@@ -126,15 +221,16 @@ class ProfileSetupActivity : AppCompatActivity() {
         val fullName = binding.etFullName.text.toString().trim()
         val username = binding.etUsername.text.toString().trim()
         
-        if (fullName.length !in 1..100 || username.length !in 2..30 || binding.etBio.text.toString().length > 500) {
-            Toast.makeText(this, "Use 1–100 characters for name, 2–30 for username and up to 500 for bio.", Toast.LENGTH_SHORT).show()
+        if (binding.etFullName.invalid(FormChecks.name(fullName))) return
+        if (binding.etUsername.invalid(FormChecks.username(username))) return
+        if (binding.etBio.invalid(FormChecks.bio(binding.etBio.text.toString()))) return
+        val uid = existingUser?.uid
+        if (uid == null || auth.uid != uid) {
+            status("Your session changed. Sign in again before saving.")
             return
         }
+        val user = existingUser?.copy() ?: return
 
-        val uid = auth.currentUser?.uid ?: return
-        val user = existingUser?.takeIf { it.uid == uid } ?: return
-        binding.btnSaveProfile.isEnabled = false
-        
         user.name = fullName
         user.username = username
         user.bio = binding.etBio.text.toString().trim()
@@ -146,36 +242,13 @@ class ProfileSetupActivity : AppCompatActivity() {
 
         
         if (binding.rbCollege.isChecked) {
-            user.userType = "College"
             user.collegeName = binding.etCollegeName.text.toString().trim()
             user.branch = binding.etBranch.text.toString().trim()
             user.yearOrSemester = binding.etYear.text.toString().trim()
         } else {
-            user.userType = "School"
             user.schoolName = binding.etSchoolName.text.toString().trim()
         }
 
-        binding.progressBar.visibility = View.VISIBLE
-        
-        if (selectedImageUri != null) {
-            storageRepository.uploadProfilePicture(uid, selectedImageUri!!) { url ->
-                if (isFinishing || isDestroyed) return@uploadProfilePicture
-                if (url != null) {
-                    user.profileImageUrl = url
-                    performSave(user)
-                } else {
-                    binding.btnSaveProfile.isEnabled = true
-                    binding.progressBar.visibility = View.GONE
-                    Toast.makeText(this, "Failed to upload image", Toast.LENGTH_SHORT).show()
-                }
-            }
-        } else {
-            performSave(user)
-        }
-    }
-
-    private fun performSave(user: User) {
-        if (auth.currentUser?.uid != user.uid) return
         val remove = com.google.firebase.firestore.FieldValue.delete()
         val fields = mutableMapOf<String, Any?>(
             "name" to user.name, "username" to user.username, "bio" to user.bio,
@@ -187,22 +260,6 @@ class ProfileSetupActivity : AppCompatActivity() {
             "yearOrSemester" to if (binding.rbCollege.isChecked) user.yearOrSemester else remove,
             "schoolName" to if (binding.rbSchool.isChecked) user.schoolName else remove
         )
-        if (selectedImageUri != null) fields["profileImageUrl"] = user.profileImageUrl
-        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("users").document(user.uid)
-            .update(fields).addOnCompleteListener { result ->
-            if (isFinishing || isDestroyed) return@addOnCompleteListener
-            binding.btnSaveProfile.isEnabled = true
-            val success = result.isSuccessful
-            binding.progressBar.visibility = View.GONE
-            if (success) {
-                Toast.makeText(this, "Profile Saved!", Toast.LENGTH_SHORT).show()
-                if (intent.getBooleanExtra("firstSetup",false) || com.example.unilink.utils.CampusLink.destination(intent) != null) {
-                    startActivity(com.example.unilink.utils.CampusLink.forward(intent, android.content.Intent(this, MainActivity::class.java)))
-                }
-                finish()
-            } else {
-                Toast.makeText(this, "Failed to save profile", Toast.LENGTH_SHORT).show()
-            }
-        }
+        editor.save(uid, fields, selectedImageUri)
     }
 }

@@ -28,7 +28,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
-        android:hint="@string/shared_account_email_or_username"
+        android:hint="Campus email"
         app:boxCornerRadiusTopStart="16dp"
         app:boxCornerRadiusTopEnd="16dp"
         app:boxCornerRadiusBottomStart="16dp"
@@ -42,7 +42,7 @@
             android:id="@+id/etUsername"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="textEmailAddress"
+            android:inputType="textEmailAddress" android:imeOptions="actionNext"
             android:autofillHints="username"
             android:textColor="?attr/textPrimaryColor" />
     </com.google.android.material.textfield.TextInputLayout>
@@ -67,7 +67,7 @@
             android:id="@+id/etPassword"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:inputType="textPassword"
+            android:inputType="textPassword" android:imeOptions="actionDone"
             android:autofillHints="password"
             android:textColor="?attr/textPrimaryColor" />
     </com.google.android.material.textfield.TextInputLayout>

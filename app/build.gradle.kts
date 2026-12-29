@@ -39,7 +39,7 @@ android {
         versionName = releaseValue("NL_VERSION_NAME") ?: "4.5"
         buildConfigField("String", "PUSH_BACKEND_ORIGIN", "\"$configuredPushOrigin\"")
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.example.unilink.LobbyRunner"
     }
 
     signingConfigs {

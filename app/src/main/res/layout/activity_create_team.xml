@@ -18,7 +18,7 @@
             android:layout_height="?attr/actionBarSize"
             app:navigationIcon="?attr/homeAsUpIndicator"
             app:navigationIconTint="?attr/textPrimaryColor"
-            app:title="@string/create_team_session"
+            app:title="Create team"
             app:titleCentered="true"
             app:titleTextColor="?attr/textPrimaryColor" />
     </com.google.android.material.appbar.AppBarLayout>
@@ -32,38 +32,36 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:padding="16dp">
 
-            <RelativeLayout
+            <LinearLayout android:orientation="vertical"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_centerVertical="true"
+                    android:layout_marginBottom="8dp"
                     android:text="@string/team_identity"
-                    android:textColor="?attr/accentColor"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
+                    style="@style/LobbySection"
                     android:textAllCaps="true"
                     android:letterSpacing="0.1" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnAiSuggest"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:layout_alignParentEnd="true"
+                    android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:layout_gravity="start"
                     android:text="✨ AI Generate Idea"
                     android:textAllCaps="false"
-                    android:textSize="11sp"
+                    android:textSize="14sp"
                     android:textStyle="bold"
-                    app:backgroundTint="?attr/accentColor"
+                    app:backgroundTint="#06B6D4"
                     app:cornerRadius="18dp"
-                    android:textColor="@color/white"
+                    android:textColor="#030712"
                     android:insetTop="0dp"
                     android:insetBottom="0dp" />
-            </RelativeLayout>
+            </LinearLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
@@ -80,7 +78,7 @@
                 app:hintTextColor="?attr/accentColor">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etTeamTitle"
+                    android:id="@+id/etTeamTitle" android:inputType="textCapSentences" android:imeOptions="actionNext"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />
@@ -103,7 +101,7 @@
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/etTeamDescription"
                     android:layout_width="match_parent"
-                    android:layout_height="140dp"
+                    android:layout_height="wrap_content" android:minHeight="140dp"
                     android:gravity="top"
                     android:textColor="?attr/textPrimaryColor"
                     android:inputType="textMultiLine" />
@@ -114,9 +112,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="28dp"
                 android:text="@string/requirements"
-                android:textColor="?attr/accentColor"
-                android:textSize="12sp"
-                android:textStyle="bold"
+                style="@style/LobbySection"
                 android:textAllCaps="true"
                 android:letterSpacing="0.1" />
 
@@ -135,7 +131,7 @@
                 app:hintTextColor="?attr/accentColor">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etRequiredSkills"
+                    android:id="@+id/etRequiredSkills" android:inputType="textCapWords"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />
@@ -146,7 +142,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:hint="Team Size (e.g. 4)"
+                android:hint="Team size (2–20)"
                 app:boxCornerRadiusBottomEnd="12dp"
                 app:boxCornerRadiusBottomStart="12dp"
                 app:boxCornerRadiusTopEnd="12dp"
@@ -179,7 +175,7 @@
                 app:hintTextColor="?attr/accentColor">
 
                 <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/etTags"
+                    android:id="@+id/etTags" android:inputType="textNoSuggestions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor" />
@@ -187,10 +183,10 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCreateTeam"
-                style="@style/PrimaryButton"
+                style="@style/LobbyAction"
                 android:layout_marginTop="40dp"
                 android:layout_marginBottom="40dp"
-                android:text="@string/create_team_session"
+                android:text="Create team"
                 app:cornerRadius="16dp" />
 
         </LinearLayout>

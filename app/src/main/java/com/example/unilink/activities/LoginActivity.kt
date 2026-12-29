@@ -115,23 +115,23 @@ class LoginActivity : AppCompatActivity() {
     private fun showNewtonLoginDialog() {
         if (isLoading) return
         val dialogView = layoutInflater.inflate(R.layout.dialog_newton_login, null)
-        val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername)
-        val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword)
+        val etUsername = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etUsername) ?: return
+        val etPassword = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPassword) ?: return
 
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setView(dialogView)
-            .setPositiveButton("Sign In") { dialog, _ ->
-                val email = etUsername?.text?.toString()?.trim().orEmpty()
-                val password = etPassword?.text?.toString().orEmpty()
-                if (email.isBlank() || password.isBlank()) {
-                    Toast.makeText(this, "Please enter your campus email and password", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                signInWithEmail(email, password)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel") { dialog, _ -> dialog.dismiss() }
+            .setPositiveButton("Sign in", null)
+            .setNegativeButton("Cancel", null)
             .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val email = etUsername.text.toString().trim()
+            val password = etPassword.text.toString()
+            if (etUsername.invalid(if (android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) null
+                else "Enter your campus email address")) return@setOnClickListener
+            if (etPassword.invalid(if (password.isBlank()) "Enter your password" else null)) return@setOnClickListener
+            dialog.dismiss()
+            signInWithEmail(email, password)
+        }
     }
 
     private fun signInWithEmail(email: String, password: String) {
@@ -143,8 +143,9 @@ class LoginActivity : AppCompatActivity() {
                 if (task.isSuccessful) {
                     handleUserSync()
                 } else {
-                    Log.w("LoginActivity", "Email sign-in failed: " + task.exception?.message)
-                    loginFailure(task.exception?.localizedMessage ?: "Invalid email or password. Please try again.")
+                    loginFailure(if (task.exception is com.google.firebase.FirebaseNetworkException)
+                        "Network unavailable. Reconnect and try again."
+                    else "Could not sign in. Check your campus email and password.")
                 }
             }
     }
