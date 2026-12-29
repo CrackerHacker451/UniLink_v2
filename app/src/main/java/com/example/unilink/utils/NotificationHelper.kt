@@ -98,7 +98,8 @@ object NotificationHelper {
         notificationManager.notify(notifId, builder.build())
     }
 
-    fun showIncomingCallNotification(context: Context, callerName: String, channelId: String, callerUid: String) {
+    fun showIncomingCallNotification(context: Context, callerName: String, channelId: String, callerUid: String, lifetime: Long) {
+        if (lifetime <= 0) return
         init(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -110,6 +111,7 @@ object NotificationHelper {
 
         val answerIntent = android.content.Intent(context, com.example.unilink.activities.VideoCallActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = android.net.Uri.Builder().scheme("newtonslobby").authority("incoming").appendPath(channelId).build()
             putExtra("channelId", channelId)
             putExtra("partnerId", callerUid)
             putExtra("partnerName", callerName)
@@ -117,7 +119,7 @@ object NotificationHelper {
         }
         val answerPendingIntent = android.app.PendingIntent.getActivity(
             context,
-            777,
+            0,
             answerIntent,
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -135,15 +137,16 @@ object NotificationHelper {
             .setVibrate(longArrayOf(0, 1000, 500, 1000, 500, 1000))
             .setLights(android.graphics.Color.GREEN, 3000, 3000)
             .setAutoCancel(true)
-            .setTimeoutAfter(60_000L)
+            .setTimeoutAfter(lifetime)
+            .setOnlyAlertOnce(true)
             .setContentIntent(answerPendingIntent)
             .addAction(android.R.drawable.ic_menu_call, "Answer", answerPendingIntent)
 
-        notificationManager.notify(777, builder.build())
+        notificationManager.notify(channelId, 1, builder.build())
     }
 
-    fun cancelCallNotification(context: Context) {
+    fun cancelCallNotification(context: Context, channelId: String) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(777)
+        notificationManager.cancel(channelId, 1)
     }
 }

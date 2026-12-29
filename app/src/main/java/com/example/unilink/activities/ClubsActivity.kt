@@ -63,9 +63,9 @@ class ClubsActivity : ComponentActivity() {
     }
 }
 
-private data class ClubRows(val docs: List<DocumentSnapshot> = emptyList(), val loading: Boolean = true, val error: String? = null, val cached: Boolean = false, val retry: () -> Unit = {})
+internal data class ClubRows(val docs: List<DocumentSnapshot> = emptyList(), val loading: Boolean = true, val error: String? = null, val cached: Boolean = false, val retry: () -> Unit = {}, val page: Int = 1, val controls: @Composable () -> Unit = {})
 private data class ClubDoc(val doc: DocumentSnapshot? = null, val loading: Boolean = true, val error: String? = null, val cached: Boolean = false, val retry: () -> Unit = {})
-private fun clubError(error: Throwable?): String = when ((error as? FirebaseFirestoreException)?.code) {
+internal fun clubError(error: Throwable?): String = when ((error as? FirebaseFirestoreException)?.code) {
     FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Access denied. Check your access or ask the app administrator to deploy the current Clubs rules."
     FirebaseFirestoreException.Code.FAILED_PRECONDITION -> "This section is not ready. The app administrator should check the Firestore indexes."
     FirebaseFirestoreException.Code.UNAVAILABLE, FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> "Connection unavailable. Check your internet and retry."
@@ -75,7 +75,7 @@ private fun clubError(error: Throwable?): String = when ((error as? FirebaseFire
 private fun DocumentSnapshot?.str(key: String): String = this?.getString(key).orEmpty()
 private fun DocumentSnapshot?.label(key: String): String = str(key).replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-@Composable private fun observeRows(query: Query?): ClubRows {
+@Composable internal fun observeRows(query: Query?): ClubRows {
     var attempt by remember(query) { mutableIntStateOf(0) }
     var state by remember(query, attempt) { mutableStateOf(ClubRows(loading = query != null)) }
     DisposableEffect(query, attempt) {
@@ -177,16 +177,16 @@ private class ClubWrites(private val uid: String) {
     }
     val query = remember(tab, uid, platform, selected) {
         if (selected != null) null else when (tab) {
-            "Hosted" -> clubs.whereEqualTo("ownerUid", uid).limit(100)
+            "Hosted" -> clubs.whereEqualTo("ownerUid", uid)
             "Reports" -> null
-            "Review" -> if (platform) clubs.whereEqualTo("status", "pending").limit(100) else null
-            "All clubs" -> if (platform) clubs.limit(100) else null
-            else -> clubs.whereEqualTo("status", "active").limit(100)
+            "Review" -> if (platform) clubs.whereEqualTo("status", "pending") else null
+            "All clubs" -> if (platform) clubs else null
+            else -> clubs.whereEqualTo("status", "active")
         }
     }
-    val rows = observeRows(query)
-    val reports = observeRows(remember(platform, tab, selected) {
-        if (platform && tab == "Reports" && selected == null) db.collection("clubReports").whereEqualTo("status", "open").limit(100) else null
+    val rows = pagedRows(query)
+    val reports = pagedRows(remember(platform, tab, selected) {
+        if (platform && tab == "Reports" && selected == null) db.collection("clubReports").whereEqualTo("status", "open") else null
     })
     var adminMenu by remember { mutableStateOf(false) }
     BackHandler { if (selected != null) selected = null else onExit() }
@@ -271,7 +271,7 @@ private class ClubWrites(private val uid: String) {
                           Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             ClubHero(if (tab == "Review") "Club approval queue" else if (tab == "Hosted") "Your clubs" else "Find your community",
                                 if (tab == "Review") "Review applications before clubs become visible." else "Discover communities, build teams and organize campus events.")
-                            OutlinedTextField(search, { search = it }, label = { Text("Search clubs") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            OutlinedTextField(search, { search = it }, label = { Text("Search clubs on this page") }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                                 trailingIcon = { if (search.isNotEmpty()) IconButton(onClick = { search = "" }) { Icon(Icons.Default.Close, "Clear search") } },
                                 singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
                             LoadStatus(rows, "No clubs in this section.")
@@ -286,11 +286,10 @@ private class ClubWrites(private val uid: String) {
                                 Spacer(Modifier.weight(1f)); Text(filtered.size.toString() + " results", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (filtered.isEmpty() && rows.docs.isNotEmpty()) item { ClubState("No matching clubs", "Try another search.", Icons.Default.Search, { search = "" }) }
+                        if (filtered.isEmpty() && rows.docs.isNotEmpty()) item { ClubState("No matching clubs on this page", "Try another search.", Icons.Default.Search, { search = "" }) }
                         items(filtered, key = { it.id }) { club ->
                             ClubDirectoryCard(club, if (club.str("status") == "active") "Open to students" else club.label("status")) { selected = club.id }
                         }
-                        if (rows.docs.size == 100) item { Text("Showing up to 100 clubs. Narrower server-side search is planned.") }
                     }
                 }
             }
@@ -304,13 +303,14 @@ private class ClubWrites(private val uid: String) {
 }
 
 @Composable private fun LoadStatus(rows: ClubRows, empty: String) {
+    rows.controls()
     when {
         rows.loading -> Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp); Text("Loading…")
         }
         rows.error != null -> ClubState("Couldn't load this section", rows.error, Icons.Default.ErrorOutline, rows.retry)
         rows.cached -> ClubState("Showing cached data", if (rows.docs.isEmpty()) "Connect to the internet to check for new records." else "Changes may not be current.", Icons.Default.CloudOff, rows.retry)
-        rows.docs.isEmpty() -> ClubState(empty, "New records will appear here.", Icons.Default.Inbox, null)
+        rows.docs.isEmpty() -> ClubState(if (rows.page == 1) empty else "No more records on this page.", "New records will appear here.", Icons.Default.Inbox, null)
     }
 }
 
@@ -464,28 +464,33 @@ private fun sectionDescription(name: String): String = when (name) {
     var panel by rememberSaveable(ref.path) { mutableStateOf("Overview") }
     var memberFilter by remember(ref) { mutableStateOf("All") }
     var memberSearch by remember(ref) { mutableStateOf("") }
-    val members = observeRows(remember(ref, manager, memberFilter, panel) {
-        if (!manager || panel != "Members") null else if (memberFilter == "All") ref.collection("clubMembers").limit(200)
-        else ref.collection("clubMembers").whereEqualTo("status", memberFilter.lowercase(Locale.ROOT)).limit(200)
+    val members = pagedRows(remember(ref, manager, memberFilter, panel) {
+        if (!manager || panel != "Members") null else if (memberFilter == "All") ref.collection("clubMembers")
+        else ref.collection("clubMembers").whereEqualTo("status", memberFilter.lowercase(Locale.ROOT))
     })
-    val posts = observeRows(remember(ref, content, panel) { if (content && panel in listOf("Events", "Announcements", "Insights")) ref.collection("posts").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null })
-    val discussion = observeRows(remember(ref, content, panel) {
-        if (content && panel == "Discussion") ref.collection("discussion").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null
+    var upcomingOnly by remember(ref) { mutableStateOf(true) }
+    val posts = pagedRows(remember(ref, content, panel, upcomingOnly) {
+        if (!content || panel !in listOf("Events", "Announcements")) null else {
+            val events = panel == "Events"
+            val byKind = ref.collection("posts").whereEqualTo("kind", if (events) "event" else "announcement")
+            if (events && upcomingOnly) byKind.whereEqualTo("status", "published")
+                .whereGreaterThan("startsAt", Timestamp.now()).orderBy("startsAt")
+            else byKind.orderBy("createdAt", Query.Direction.DESCENDING)
+        }
     })
-    val resources = observeRows(remember(ref, content, panel) {
-        if (content && panel == "Resources") ref.collection("resources").orderBy("createdAt", Query.Direction.DESCENDING).limit(100) else null
+    val discussion = pagedRows(remember(ref, content, panel) {
+        if (content && panel == "Discussion") ref.collection("discussion").orderBy("createdAt", Query.Direction.DESCENDING) else null
     })
-    val ledger = observeRows(remember(ref, manager, panel) {
-        if (manager && panel == "Finance") ref.collection("ledger").orderBy("createdAt", Query.Direction.DESCENDING).limit(200) else null
+    val resources = pagedRows(remember(ref, content, panel) {
+        if (content && panel == "Resources") ref.collection("resources").whereEqualTo("status", "published").orderBy("createdAt", Query.Direction.DESCENDING) else null
     })
-    val insightMembers = observeRows(remember(ref, manager, panel) {
-        if (manager && panel == "Insights") ref.collection("clubMembers").limit(200) else null
+    val ledger = pagedRows(remember(ref, manager, panel) {
+        if (manager && panel == "Finance") ref.collection("ledger").orderBy("createdAt", Query.Direction.DESCENDING) else null
     })
     var financeForm by remember(ref) { mutableStateOf(false) }
     var accessForm by remember(ref) { mutableStateOf(false) }
     var resourceForm by remember(ref) { mutableStateOf(false) }
     var editingResource by remember(ref) { mutableStateOf<DocumentSnapshot?>(null) }
-    var upcomingOnly by remember(ref) { mutableStateOf(true) }
     var discussionText by remember(ref) { mutableStateOf("") }
     var edit by remember(ref) { mutableStateOf(false) }
     var report by remember(ref) { mutableStateOf(false) }
@@ -502,7 +507,7 @@ private fun sectionDescription(name: String): String = when (name) {
     val panels = listOf("Overview") + (if (content) listOf("Announcements", "Events", "Resources", "Discussion") else emptyList()) + (if (manager) listOf("Members", "Finance", "Insights") else emptyList())
     BackHandler(enabled = panel != "Overview" && panel in panels) { panel = "Overview" }
     val sectionScroll = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(panel) { sectionScroll.scrollToItem(0) }
+    LaunchedEffect(panel, members.page, posts.page, ledger.page, resources.page, discussion.page) { sectionScroll.scrollToItem(0) }
     Column(Modifier.fillMaxSize()) {
         if (panel != "Overview" && panel in panels) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -581,8 +586,8 @@ private fun sectionDescription(name: String): String = when (name) {
                 item {
                     SectionHeading("Access control", "Assign staff and manage blocked accounts", Icons.Default.People)
                     if (active) Button(enabled = !busy, onClick = { accessForm = true }) { Text("Add access record") }
-                    Text("Loaded access records: " + members.docs.size + " · No student membership required")
-                    OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("Find account by name or ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("Students can participate without joining.")
+                    OutlinedTextField(memberSearch, { memberSearch = it }, label = { Text("Name or ID on this page") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("All", "Pending", "Active", "Banned", "Removed", "Rejected", "Left")) { state ->
                             FilterChip(selected = memberFilter == state, onClick = { memberFilter = state }, label = { Text(state) })
@@ -612,37 +617,51 @@ private fun sectionDescription(name: String): String = when (name) {
             }
             if (panel == "Insights" && manager) {
                 item {
-                    SectionHeading("Club insights", "Statistics from loaded records", Icons.Default.BarChart)
-                    LoadStatus(insightMembers, "No access records.")
-                    if (posts.error != null) LoadStatus(posts, "")
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile("Active staff (excl. owner)", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") == "active" && it.str("role") in listOf("admin","moderator") }.toString(), Modifier.weight(1f))
-                            MetricTile("Restricted accounts", if (insightMembers.loading || insightMembers.error != null) "—" else insightMembers.docs.count { it.str("status") in listOf("banned","removed") }.toString(), Modifier.weight(1f))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile("Announcements", if (posts.loading || posts.error != null || !content) "—" else posts.docs.count { it.str("kind") == "announcement" && it.str("status") == "published" }.toString(), Modifier.weight(1f))
-                            MetricTile("Upcoming events", if (posts.loading || posts.error != null || !content) "—" else posts.docs.count { it.str("kind") == "event" && it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true }.toString(), Modifier.weight(1f))
+                    SectionHeading("Club insights", "All access records", Icons.Default.BarChart)
+                    val totals = serverTotals(ref, content) {
+                        val access = ref.collection("clubMembers")
+                        val published = ref.collection("posts").whereEqualTo("status", "published")
+                        buildList {
+                            add(access.whereEqualTo("status", "active").whereIn("role", listOf("admin", "moderator")).serverCount())
+                            add(access.whereIn("status", listOf("banned", "removed")).serverCount())
+                            if (content) {
+                                add(published.whereEqualTo("kind", "announcement").serverCount())
+                                add(published.whereEqualTo("kind", "event").whereGreaterThan("startsAt", Timestamp.now()).serverCount())
+                            }
                         }
                     }
-                    Text("Limits: 200 access records and 100 posts. Inactive club content may be unavailable.")
+                    TotalsStatus(totals, "Server totals · refresh for the latest figures")
+                    totals.values?.let { counts ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MetricTile("Staff excluding owner", counts[0].toString(), Modifier.weight(1f))
+                                MetricTile("Restricted accounts", counts[1].toString(), Modifier.weight(1f))
+                            }
+                            if (counts.size == 4) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MetricTile("Announcements", counts[2].toString(), Modifier.weight(1f))
+                                MetricTile("Upcoming events", counts[3].toString(), Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
             if (panel == "Finance" && manager) {
-                val validEntries = ledger.docs.filter { it.getBoolean("voided") != true }
-                val income = validEntries.filter { it.str("kind") == "income" }.sumOf { it.getLong("paise") ?: 0L }
-                val expense = validEntries.filter { it.str("kind") == "expense" }.sumOf { it.getLong("paise") ?: 0L }
                 item {
                     SectionHeading("Club finances", "Private bookkeeping", Icons.Default.AccountBalanceWallet)
-                    if (!ledger.loading && ledger.error == null) {
-                        ClubHero(rupees(income - expense), "Net recorded balance")
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile("Income", rupees(income), Modifier.weight(1f))
-                            MetricTile("Expenses", rupees(expense), Modifier.weight(1f))
+                    if (!ledger.loading && !ledger.cached && ledger.error == null && !busy &&
+                        ledger.docs.none { it.metadata.hasPendingWrites() }) {
+                        val totals = serverTotals(ref, ledger.docs) {
+                            val valid = ref.collection("ledger").whereEqualTo("voided", false)
+                            listOf("income", "expense").map { valid.whereEqualTo("kind", it).serverSum("paise") }
                         }
-                    }
-                    Text("Totals cover up to 200 loaded entries. No payments are processed.", style = MaterialTheme.typography.bodySmall)
+                        TotalsStatus(totals, "All non-voided entries · server totals")
+                        totals.values?.let { (income, expense) ->
+                            ClubHero(rupees(income - expense), "Net recorded balance")
+                            Spacer(Modifier.height(10.dp))
+                            MetricTile("Income", rupees(income), Modifier.fillMaxWidth())
+                            MetricTile("Expenses", rupees(expense), Modifier.fillMaxWidth())
+                        }
+                    } else if (ledger.cached) Text("Reconnect to verify the balance.")
                     if (active) Button(enabled = !busy, onClick = { financeForm = true }) { Text("Record transaction") }
                     LoadStatus(ledger, "No ledger entries.")
                 }
@@ -667,9 +686,9 @@ private fun sectionDescription(name: String): String = when (name) {
                     SectionHeading("Resources", "Notes, slides, recordings and useful links", Icons.Default.Folder)
                     Text("External links may require separate access.", style = MaterialTheme.typography.bodySmall)
                     if (active && staff) Button(enabled = !busy, onClick = { editingResource = null; resourceForm = true }) { Text("Add resource") }
-                    LoadStatus(resources.copy(docs = resources.docs.filter { it.str("status") == "published" }), "No resources yet.")
+                    LoadStatus(resources, "No resources yet.")
                 }
-                items(resources.docs.filter { it.str("status") == "published" }, key = { it.id }) { resource ->
+                items(resources.docs, key = { it.id }) { resource ->
                     val context = LocalContext.current
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -736,10 +755,6 @@ private fun sectionDescription(name: String): String = when (name) {
             }
             if (panel in listOf("Announcements", "Events") && content) {
                 val kind = if (panel == "Events") "event" else "announcement"
-                val matching = posts.docs.filter { it.str("kind") == kind }
-                val visiblePosts = if (kind == "event" && upcomingOnly) matching.filter {
-                    it.str("status") == "published" && it.getTimestamp("startsAt")?.toDate()?.after(Date()) == true
-                }.sortedBy { it.getTimestamp("startsAt")?.seconds ?: Long.MAX_VALUE } else matching
                 item {
                     SectionHeading(panel, if (kind == "event") "Workshops, sessions and meetups" else "Official updates from club staff", sectionIcon(panel))
                     if (kind == "event") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -747,9 +762,9 @@ private fun sectionDescription(name: String): String = when (name) {
                         FilterChip(selected = !upcomingOnly, onClick = { upcomingOnly = false }, label = { Text("All events") })
                     }
                     if (active && staff) Button(enabled = !busy, onClick = { editingPost = null; postKind = kind }) { Text(if (kind == "event") "Create event" else "Publish announcement") }
-                    LoadStatus(posts.copy(docs = visiblePosts), "No " + panel.lowercase() + " yet.")
+                    LoadStatus(posts, "No " + panel.lowercase() + " yet.")
                 }
-                items(visiblePosts, key = { it.id }) { post ->
+                items(posts.docs, key = { it.id }) { post ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -940,8 +955,13 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
     val ref = remember(post.reference, uid) { post.reference.collection("rsvps").document(uid) }
     val rsvp = observeDoc(if (canAccess) ref else null)
     var show by remember(post.id) { mutableStateOf(false) }
-    val attendees = observeRows(remember(post.reference, staff, show) { if (staff && show) post.reference.collection("rsvps").limit(200) else null })
-    val attendance = observeRows(remember(post.reference, staff, show) { if (staff && show) post.reference.collection("attendance").limit(200) else null })
+    val attendees = pagedRows(remember(post.reference, staff, show) {
+        if (staff && show) post.reference.collection("rsvps") else null
+    }, size = 15)
+    val attendance = observeRows(remember(post.reference, attendees.docs) {
+        if (attendees.docs.isEmpty()) null else post.reference.collection("attendance")
+            .whereIn(com.google.firebase.firestore.FieldPath.documentId(), attendees.docs.map { it.id })
+    })
     val ownAttendance = observeDoc(remember(post.reference, uid, canAccess) { if (canAccess) post.reference.collection("attendance").document(uid) else null })
     val started = post.getTimestamp("startsAt")?.toDate()?.let { !it.after(Date()) } == true
     val open = post.str("status") == "published" && !started
@@ -958,17 +978,23 @@ private fun parseDate(value: String): Date? = try { dateFormat().parse(value)?.t
         TextButton(onClick = { show = !show }) { Text(if (show) "Hide attendee list" else "View RSVPs") }
         if (show) {
             LoadStatus(attendees, "No RSVPs yet.")
-            Text("Registered (loaded): " + attendees.docs.size)
             if (attendance.error != null) ClubState("Attendance unavailable", attendance.error, Icons.Default.ErrorOutline, attendance.retry)
-            Text("Present (loaded): " + attendance.docs.count { it.str("status") == "present" })
+            if (!attendance.loading && attendance.error == null && !attendance.cached && !busy) {
+                val counts = serverTotals(post.reference, attendance.docs) {
+                    listOf(post.reference.collection("attendance").whereEqualTo("status", "present").serverCount())
+                }
+                TotalsStatus(counts, "Present across all pages · " + counts.values?.firstOrNull())
+            }
             attendees.docs.forEach { attendee ->
                 val recorded = attendance.docs.firstOrNull { it.id == attendee.id }
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text(attendee.str("displayName") + " · " + recorded.label("status").ifBlank { "Not marked" })
+                    val confirmed = !attendance.loading && attendance.error == null && !attendance.cached
+                    val label = if (confirmed) recorded.label("status").ifBlank { "Not marked" } else "Unverified"
+                    Text(attendee.str("displayName") + " · " + label)
                     if (active && started && post.str("status") == "published") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("present", "absent").forEach { status ->
-                                TextButton(enabled = !busy && recorded.str("status") != status, onClick = {
+                                TextButton(enabled = confirmed && !busy && recorded.str("status") != status, onClick = {
                                     submit(post.reference.collection("attendance").document(attendee.id).set(mapOf(
                                         "uid" to attendee.id, "status" to status, "updatedBy" to uid, "updatedAt" to FieldValue.serverTimestamp())), "Attendance saved.")
                                 }) { Text(status.replaceFirstChar { it.uppercase() }) }

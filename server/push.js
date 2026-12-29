@@ -19,7 +19,12 @@ function authorize({ user, receiverUid, notificationId, record, sender, receiver
   if (!Number.isFinite(created) || created > now + 5000 || now - created > (record.type === 'video_call' ? 60000 : 600000)) return false;
   if (contains(receiver.blockedUsers, uid) || contains(sender.blockedUsers, receiverUid)) return false;
   if (chatTypes.has(record.type)) return contains(target?.participants, uid) && contains(target?.participants, receiverUid);
-  if (record.type === 'video_call') return target?.callerId === uid && target?.calleeId === receiverUid && target?.status === 'active' && !!target?.offer;
+  if (record.type === 'video_call') {
+    const started = target?.createdAt?.toMillis?.();
+    return target?.callerId === uid && target?.calleeId === receiverUid && target?.status === 'active' &&
+      !!target.offer?.description && !target.answer && Number.isFinite(started) &&
+      started <= now + 5000 && now - started < 60000;
+  }
   if (adminTypes.has(record.type)) return isAdmin(user, sender);
   if (record.type === 'vouch') return contains(receiver.linkers, 'star_' + uid) ||
     Object.values(receiver.skillVouches || {}).some((v) => contains(v, uid));
@@ -32,13 +37,16 @@ function nextCounter(previous, now, perMinute, perDay) {
   if (m >= perMinute || d >= perDay) return null;
   return { minute, day, m: m + 1, d: d + 1 };
 }
-function payload(receiverUid, notificationId, record, token) {
+function payload(receiverUid, notificationId, record, token, callCreatedAt, now = Date.now()) {
   const call = record.type === 'video_call';
   const data = { recipientUid: receiverUid, notificationId, type: call ? 'video_call' : 'activity',
     title: 'UniLink', body: call ? 'Incoming campus video call' : chatTypes.has(record.type) ?
       'You have new chat activity.' : 'You have new campus activity.' };
-  if (call) Object.assign(data, { senderId: record.senderId, targetId: record.targetId });
-  return { token, data, android: { priority: 'high', ttl: call ? 60000 : 3600000 } };
+  if (call) {
+    if (!Number.isFinite(callCreatedAt) || now - callCreatedAt >= 60000) return null;
+    Object.assign(data, { senderId: record.senderId, targetId: record.targetId, callCreatedAt: String(callCreatedAt) });
+  }
+  return { token, data, android: { priority: 'high', ttl: call ? Math.min(60000, callCreatedAt + 60000 - now) : 3600000 } };
 }
 function createPush({ db, auth, appCheck, messaging, requireAppCheck = true, appId, now = Date.now, dailyLimit = 1000 }) {
   return async function sendPush({ authorization, appCheckToken, body }) {
@@ -92,11 +100,13 @@ function createPush({ db, auth, appCheck, messaging, requireAppCheck = true, app
       if (counters.some(c => !c)) return error(429, 'rate_limited');
       for (let i = 0; i < limits.length; i++) tx.set(limits[i][0], counters[i]);
       tx.update(notification, { pushAttemptedAt: time });
-      return { status: 200, code: 'reserved', record, token };
+      return { status: 200, code: 'reserved', record, token, callCreatedAt: target?.createdAt?.toMillis?.() };
     });
     if (reserved.code !== 'reserved') return reserved;
     try {
-      await messaging.send(payload(receiverUid, notificationId, reserved.record, reserved.token));
+      const message = payload(receiverUid, notificationId, reserved.record, reserved.token, reserved.callCreatedAt, now());
+      if (!message) return { status: 200, code: 'expired' };
+      await messaging.send(message);
       return { status: 200, code: 'sent' };
     } catch (e) {
       if (['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(e?.code)) {

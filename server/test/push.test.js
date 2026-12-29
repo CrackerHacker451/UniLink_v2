@@ -89,9 +89,13 @@ test('expired notifications and unauthorized admin or call alerts are denied', (
   assert.equal(authorize({ ...args, record: { ...notice, type: 'system_update' } }), false);
   assert.equal(authorize({ ...args, record: { ...notice, type: 'reward' }, user: { uid: 'sender', admin: true } }), true);
   const call = { ...notice, type: 'video_call' };
-  assert.equal(authorize({ ...args, record: call, target: { callerId: 'sender', calleeId: 'other', offer: {}, status: 'active' } }), false);
-  assert.equal(authorize({ ...args, record: call, target: { callerId: 'sender', calleeId: 'receiver', offer: {}, status: 'active' } }), true);
-  assert.equal(payload('receiver', 'n', call, 'device').android.ttl, 60000);
+  const target = { callerId: 'sender', calleeId: 'receiver', offer: { description: 'sdp' }, status: 'active', createdAt: notice.timestamp };
+  for (const change of [{calleeId:'other'}, {answer:{}}, {offer:null}, {status:'ended'}, {createdAt:null},
+    {createdAt:{toMillis:()=>now-60000}}, {createdAt:{toMillis:()=>now+6000}}]) {
+    assert.equal(authorize({ ...args, record: call, target: {...target,...change} }), false);
+  }
+  assert.equal(authorize({ ...args, record: call, target }), true);
+  assert.equal(payload('receiver', 'n', call, 'device', now, now).android.ttl, 60000);
 });
 test('fixed rate windows reset correctly', () => {
   const c = nextCounter(undefined, now, 1, 2);
@@ -100,4 +104,15 @@ test('fixed rate windows reset correctly', () => {
   assert.equal(d.d, 2);
   assert.equal(nextCounter(d, now + 120000, 1, 2), null);
   assert.equal(nextCounter(d, now + 86400000, 1, 2).d, 1);
+});
+
+test('delayed call delivery uses only the time left on the offer', async () => {
+  const s = setup({record:{...notice,type:'video_call'}});
+  s.map.set('calls/room',{callerId:'sender',calleeId:'receiver',offer:{description:'private sdp'},
+    status:'active',createdAt:{toMillis:()=>now-48000}});
+  assert.equal((await s.send(s.req)).code,'sent');
+  assert.equal(s.sent[0].android.ttl,12000);
+  assert.equal(s.sent[0].data.callCreatedAt,String(now-48000));
+  assert.ok(!JSON.stringify(s.sent[0]).includes('private sdp'));
+  assert.equal(payload('receiver','n',{...notice,type:'video_call'},'device',now-60000,now),null);
 });

@@ -11,10 +11,11 @@ class NotificationRepository {
 
     fun sendNotification(receiverUid: String, type: String, title: String, message: String, targetId: String? = null) {
         val currentUid = auth.currentUser?.uid ?: return
-        if (currentUid == receiverUid) return
+        if (currentUid == receiverUid || receiverUid.isBlank() || receiverUid.contains('/')) return
 
         db.collection("users").document(currentUid).get().addOnSuccessListener { doc ->
-            val senderName = doc.getString("name") ?: "User"
+            if (auth.currentUser?.uid != currentUid) return@addOnSuccessListener
+            val senderName = doc.get("name") as? String ?: "User"
             val notificationId = db.collection("users").document(receiverUid).collection("notifications").document().id
             
             val notification = hashMapOf(
@@ -36,80 +37,31 @@ class NotificationRepository {
                 }
                 .addOnFailureListener { android.util.Log.w("NotificationRepository", "Inbox write failed") }
 
-            if (type == "video_call") {
-                db.collection("users").document(receiverUid).update(
-                    mapOf(
-                        "activeIncomingCallId" to targetId,
-                        "activeCallerName" to senderName,
-                        "activeCallerUid" to currentUid,
-                        "activeCallTimestamp" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
-        }
+        }.addOnFailureListener { android.util.Log.w("NotificationRepository", "Could not load sender") }
     }
 
-    fun sendGlobalUpdateNotification(title: String, message: String, updateUrl: String? = null, onComplete: (Boolean) -> Unit) {
-        val currentUid = auth.currentUser?.uid ?: return onComplete(false)
-        val defaultApkUrl = "https://github.com/CrackerHacker451/UniLink_v2/releases/download/v2.0/app-debug.apk"
-        val finalUrl = if (!updateUrl.isNullOrBlank()) updateUrl else defaultApkUrl
-
-        val updateData = hashMapOf(
-            "minVersionCode" to System.currentTimeMillis().toInt(),
-            "updateTitle" to title,
-            "updateMessage" to message,
-            "updateUrl" to finalUrl,
-            "isForceUpdate" to false,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-
-        db.collection("app_config").document("update_info").set(updateData)
-
-        db.collection("users").get().addOnSuccessListener { snapshot ->
-            val batch = db.batch()
-            val pushRefs = mutableListOf<Pair<String, String>>()
-            snapshot.documents.forEach { doc ->
-                val receiverUid = doc.id
-                val notificationRef = db.collection("users").document(receiverUid).collection("notifications").document()
-                val notification = hashMapOf(
-                    "notificationId" to notificationRef.id,
-                    "type" to "system_update",
-                    "title" to title,
-                    "message" to message,
-                    "senderId" to currentUid,
-                    "senderName" to "UniLink Broadcast 🚀",
-                    "targetId" to finalUrl,
-                    "isRead" to false,
-                    "timestamp" to FieldValue.serverTimestamp()
-                )
-                batch.set(notificationRef, notification)
-                if (receiverUid != currentUid) pushRefs.add(receiverUid to notificationRef.id)
+    fun observeUnreadBadge(onCount: (Int) -> Unit): com.google.firebase.firestore.ListenerRegistration? {
+        val uid = auth.currentUser?.uid ?: return null
+        return db.collection("users").document(uid).collection("notifications")
+            .whereEqualTo("isRead", false).limit(10)
+            .addSnapshotListener { snapshot, _ ->
+                if (uid == auth.currentUser?.uid && snapshot != null) onCount(snapshot.size())
             }
-            batch.commit().addOnCompleteListener { task ->
-                onComplete(task.isSuccessful)
-                if (task.isSuccessful) pushRefs.forEach { (uid, id) ->
-                    com.example.unilink.services.PushBackendClient.request(uid, id, currentUid)
-                }
-            }
-        }.addOnFailureListener {
-            onComplete(false)
-        }
     }
 
-    fun observeNotifications(onUpdate: (List<Notification>) -> Unit): com.google.firebase.firestore.ListenerRegistration? {
+    fun observeNotifications(onError: () -> Unit, onUpdate: (List<Notification>) -> Unit): com.google.firebase.firestore.ListenerRegistration? {
         val uid = auth.currentUser?.uid ?: return null
         return db.collection("users").document(uid).collection("notifications")
             .addSnapshotListener { snapshot, e ->
+                if (uid != auth.currentUser?.uid) return@addSnapshotListener
                 if (e != null || snapshot == null) {
-                    onUpdate(emptyList())
+                    onError()
                     return@addSnapshotListener
                 }
                 val notifications = snapshot.mapNotNull { doc ->
                     try {
                         doc.toObject(Notification::class.java).apply {
-                            if (this.notificationId.isEmpty()) {
-                                this.notificationId = doc.id
-                            }
+                            notificationId = doc.id
                         }
                     } catch (_: Exception) {
                         null
@@ -130,34 +82,33 @@ class NotificationRepository {
     }
 
     fun markNotificationsByTargetAsRead(targetId: String) {
-        val uid = auth.currentUser?.uid ?: return
-        if (targetId.isEmpty()) return
-        db.collection("users").document(uid).collection("notifications")
-            .whereEqualTo("targetId", targetId)
-            .whereEqualTo("isRead", false)
-            .get()
-            .addOnSuccessListener { snapshots ->
-                if (snapshots == null || snapshots.isEmpty) return@addOnSuccessListener
-                val batch = db.batch()
-                snapshots.documents.forEach { doc ->
-                    batch.update(doc.reference, "isRead", true)
-                }
-                batch.commit()
-            }
+        if (targetId.isNotBlank()) markUnread(targetId) { ok ->
+            if (!ok) android.util.Log.w("NotificationRepository", "Chat notifications remain unread")
+        }
     }
 
-    fun markAllAsRead() {
-        val uid = auth.currentUser?.uid ?: return
-        db.collection("users").document(uid).collection("notifications")
+    fun markAllAsRead(done: (Boolean) -> Unit) = markUnread(null, done)
+
+    private fun markUnread(targetId: String?, done: (Boolean) -> Unit) {
+        val uid = auth.currentUser?.uid ?: return done(false)
+        val unread = db.collection("users").document(uid).collection("notifications")
             .whereEqualTo("isRead", false)
-            .get()
-            .addOnSuccessListener { snapshots ->
-                if (snapshots == null || snapshots.isEmpty) return@addOnSuccessListener
-                val batch = db.batch()
-                snapshots.documents.forEach { doc ->
-                    batch.update(doc.reference, "isRead", true)
-                }
-                batch.commit()
-            }
+        val query = if (targetId == null) unread else unread.whereEqualTo("targetId", targetId)
+        // Committed rows leave the unread query. Keep at most one bounded batch in flight.
+        fun next() {
+            if (auth.currentUser?.uid != uid) return done(false)
+            query.limit(200).get(com.google.firebase.firestore.Source.SERVER)
+                .addOnSuccessListener { page ->
+                    if (auth.currentUser?.uid != uid) return@addOnSuccessListener done(false)
+                    if (page.isEmpty) return@addOnSuccessListener done(true)
+                    val batch = db.batch()
+                    page.documents.forEach { batch.update(it.reference, "isRead", true) }
+                    batch.commit().addOnCompleteListener { result ->
+                        if (result.isSuccessful && page.size() == 200) next()
+                        else done(result.isSuccessful)
+                    }
+                }.addOnFailureListener { done(false) }
+        }
+        next()
     }
 }

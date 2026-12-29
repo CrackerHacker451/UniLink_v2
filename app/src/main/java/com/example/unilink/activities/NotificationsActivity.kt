@@ -17,11 +17,19 @@ class NotificationsActivity : AppCompatActivity() {
     private val notificationRepository = NotificationRepository()
     private var notificationListener: com.google.firebase.firestore.ListenerRegistration? = null
 
+    private var markingAll = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
         super.onCreate(savedInstanceState)
         binding = ActivityNotificationsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -35,11 +43,12 @@ class NotificationsActivity : AppCompatActivity() {
             // Handle navigation
             when (notification.type) {
                 "chat", "duel", "token" -> {
-                    notification.targetId?.let { cid ->
-                        val intent = Intent(this, ChatActivity::class.java).apply {
-                            putExtra("chatId", cid)
-                        }
-                        startActivity(intent)
+                    val route = com.example.unilink.utils.CampusLink.parse("chat/" + notification.targetId.orEmpty())
+                    if (route != null) {
+                        startActivity(Intent(this, MainActivity::class.java)
+                            .setData(Uri.parse("newtonslobby://campus/$route")))
+                    } else {
+                        android.widget.Toast.makeText(this, "Conversation unavailable", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
                 "vouch" -> {
@@ -61,15 +70,13 @@ class NotificationsActivity : AppCompatActivity() {
                         startActivity(intent)
                     }
                 }
-                "system_update" -> {
-                    val defaultApkUrl = "https://github.com/CrackerHacker451/UniLink_v2/releases/download/v2.0/app-debug.apk"
-                    val url = if (!notification.targetId.isNullOrBlank()) notification.targetId!! else defaultApkUrl
-                    try {
-                        android.widget.Toast.makeText(this, "Opening APK update download link... 🚀", android.widget.Toast.LENGTH_SHORT).show()
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    } catch (_: Exception) {
-                        android.widget.Toast.makeText(this, "Opening browser for update...", android.widget.Toast.LENGTH_SHORT).show()
-                    }
+                else -> {
+                    // Only the admin-managed release configuration can offer an app download.
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle(notification.title)
+                        .setMessage(notification.message)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
                 }
             }
         }
@@ -85,19 +92,40 @@ class NotificationsActivity : AppCompatActivity() {
             startActivity(settings)
         }
         
-        notificationListener = notificationRepository.observeNotifications { notifications ->
-            if (isFinishing || isDestroyed) return@observeNotifications
-            adapter.submitList(notifications)
-            binding.emptyNotifications.visibility = if (notifications.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
-            if (notifications.any { !it.isRead }) {
-                notificationRepository.markAllAsRead()
+        fun listen() {
+            notificationListener?.remove()
+            val status = binding.emptyNotifications
+            status.visibility = android.view.View.VISIBLE
+            status.text = "Loading activity…"
+            status.setOnClickListener(null)
+            notificationListener = notificationRepository.observeNotifications(onError = {
+                if (!isFinishing && !isDestroyed) {
+                    adapter.submitList(emptyList())
+                    status.text = "Couldn’t load notifications. Tap to retry."
+                    status.visibility = android.view.View.VISIBLE
+                    status.setOnClickListener { listen() }
+                }
+            }) { notifications ->
+                if (isFinishing || isDestroyed) return@observeNotifications
+                adapter.submitList(notifications)
+                status.text = "No activity to show yet."
+                status.visibility = if (notifications.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
             }
         }
+        listen()
 
         binding.toolbar.inflateMenu(R.menu.notifications_menu)
         binding.toolbar.setOnMenuItemClickListener {
             if (it.itemId == R.id.action_mark_all_read) {
-                notificationRepository.markAllAsRead()
+                if (!markingAll) {
+                    markingAll = true
+                    notificationRepository.markAllAsRead { ok ->
+                        markingAll = false
+                        if (!ok && !isFinishing && !isDestroyed) {
+                            android.widget.Toast.makeText(this, "Couldn’t mark all as read. Reconnect and retry.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
                 true
             } else false
         }

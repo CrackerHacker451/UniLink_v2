@@ -145,8 +145,7 @@ class HomeFragment : Fragment() {
 
     private fun observeNotifications() {
         notificationListener?.remove()
-        notificationListener = notificationRepository.observeNotifications { notifications ->
-            val unreadCount = notifications.count { !it.isRead }
+        notificationListener = notificationRepository.observeUnreadBadge { unreadCount ->
             _binding?.tvNotificationCount?.apply {
                 isVisible = unreadCount > 0
                 text = if (unreadCount > 9) "9+" else unreadCount.toString()

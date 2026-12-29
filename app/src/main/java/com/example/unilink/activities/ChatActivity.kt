@@ -57,6 +57,7 @@ class ChatActivity : AppCompatActivity() {
     private var isProjectSync: Boolean = false
     private var currentUsername: String = ""
 
+    private var peerListener: ListenerRegistration? = null
     private var chatRoomListener: ListenerRegistration? = null
     private var messageListener: ListenerRegistration? = null
     private var duelStartListener: ListenerRegistration? = null
@@ -151,9 +152,13 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun setupToolbarActions() {
+        val canCall = !isGroup && !isProjectSync && !receiverId.isNullOrBlank() && receiverId != auth.currentUser?.uid
+        binding.btnVideoCall.visibility = if (canCall) View.VISIBLE else View.GONE
         binding.btnVideoCall.setOnClickListener {
-            val cid = chatId ?: return@setOnClickListener
-            val rid = receiverId ?: ""
+            if (!canCall || !it.isEnabled) return@setOnClickListener
+            val rid = receiverId ?: return@setOnClickListener
+            it.isEnabled = false
+            val cid = com.example.unilink.utils.CallSession.newId()
             val rName = binding.tvChatReceiverName.text.toString()
 
             val intent = Intent(this, VideoCallActivity::class.java).apply {
@@ -421,11 +426,12 @@ class ChatActivity : AppCompatActivity() {
             binding.tvChatReceiverStatus.text = "Group Chat"
             binding.ivChatReceiverAvatar.setImageResource(R.drawable.ic_profile_placeholder)
             db.collection("chats").document(chatId ?: "").get().addOnSuccessListener { doc ->
+                if (_binding == null) return@addOnSuccessListener
                 val gName = doc.getString("groupName") ?: name
                 binding.tvChatReceiverName.text = gName ?: "Group Chat"
             }
         } else if (receiverId != null) {
-            userRepository.observeUser(receiverId!!) { user ->
+            peerListener = userRepository.observeUser(receiverId!!) { user ->
                 if (_binding == null) return@observeUser
                 val displayName = user?.name?.ifEmpty { user.username } ?: name ?: "Student"
                 binding.tvChatReceiverName.text = displayName
@@ -853,6 +859,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        _binding?.btnVideoCall?.isEnabled = true
         if (_binding != null && !wallpaperBusy) applySavedWallpaper()
     }
 
@@ -866,6 +873,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        peerListener?.remove()
         chatRoomListener?.remove()
         messageListener?.remove()
         duelStartListener?.remove()

@@ -24,33 +24,12 @@ enum class FilterType(val displayName: String) {
 
 object ImageEditorUtils {
 
-    fun applyFilterAndAdjustments(
-        source: Bitmap,
+    fun colorFilter(
         filterType: FilterType,
-        brightness: Float = 0f, // -100 to 100
-        contrast: Float = 1f,   // 0.5 to 2.0
-        saturation: Float = 1f, // 0.0 to 2.0
-        rotationAngle: Float = 0f, // 0, 90, 180, 270
-        flipHorizontal: Boolean = false
-    ): Bitmap {
-        var processed = source
-
-        // Handle Rotation and Flip
-        if (rotationAngle != 0f || flipHorizontal) {
-            val matrix = Matrix()
-            if (rotationAngle != 0f) {
-                matrix.postRotate(rotationAngle)
-            }
-            if (flipHorizontal) {
-                matrix.postScale(-1f, 1f)
-            }
-            processed = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-        }
-
-        val resultBitmap = Bitmap.createBitmap(processed.width, processed.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(resultBitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
+        brightness: Float,
+        contrast: Float,
+        saturation: Float
+    ): ColorMatrixColorFilter {
         val cm = ColorMatrix()
 
         // Apply Base Preset Filter Matrix
@@ -148,25 +127,44 @@ object ImageEditorUtils {
             cm.postConcat(brightMatrix)
         }
 
-        paint.colorFilter = ColorMatrixColorFilter(cm)
-        canvas.drawBitmap(processed, 0f, 0f, paint)
-
-        return resultBitmap
+        return ColorMatrixColorFilter(cm)
     }
 
-    fun saveBitmapToTempUri(context: Context, bitmap: Bitmap): Uri? {
-        return try {
-            val cacheDir = File(context.cacheDir, "edited_photos")
-            if (!cacheDir.exists()) cacheDir.mkdirs()
-            val tempFile = File(cacheDir, "edited_${System.currentTimeMillis()}.jpg")
-            val outputStream = FileOutputStream(tempFile)
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 95, outputStream)
-            outputStream.flush()
-            outputStream.close()
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tempFile)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
+    // Preview and export share the same rotation, flip and fit calculation.
+    fun transform(width: Int, height: Int, outWidth: Int, outHeight: Int, rotation: Float, flip: Boolean): Matrix {
+        val sideways = rotation % 180f != 0f
+        val scale = minOf(
+            outWidth.toFloat() / (if (sideways) height else width),
+            outHeight.toFloat() / (if (sideways) width else height)
+        )
+        return Matrix().apply {
+            postTranslate(-width / 2f, -height / 2f)
+            postRotate(rotation)
+            postScale(if (flip) -scale else scale, scale)
+            postTranslate(outWidth / 2f, outHeight / 2f)
+        }
+    }
+
+    fun export(context: Context, source: Bitmap, filter: ColorMatrixColorFilter, rotation: Float, flip: Boolean): Uri {
+        val sideways = rotation % 180f != 0f
+        val width = if (sideways) source.height else source.width
+        val height = if (sideways) source.width else source.height
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val matrix = transform(source.width, source.height, width, height, rotation, flip)
+            Canvas(output).drawBitmap(source, matrix, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = filter })
+            val dir = File(context.cacheDir, "edited_photos")
+            dir.mkdirs()
+            val file = File.createTempFile("edited_", ".jpg", dir)
+            try {
+                FileOutputStream(file).use { check(output.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+                return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            }
+        } finally {
+            output.recycle()
         }
     }
 }

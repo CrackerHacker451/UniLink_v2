@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, collectionGroup, doc, getDoc, getDocs, query, where, setDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { getAggregateFromServer, getCountFromServer, sum, writeBatch, limit, startAfter, orderBy, collection, collectionGroup, doc, getDoc, getDocs, query, where, setDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 let env;
 const clubPath = 'clubs/test-club';
@@ -188,4 +188,49 @@ test('admin audit records are append-only and attributed to the authenticated ad
   await assertFails(updateDoc(doc(admin(),path), {details:'changed'}));
   await assertFails(getDoc(doc(db('student'),path)));
   await assertSucceeds(getDoc(doc(admin(),path)));
+});
+
+test('club pages preserve tied timestamps, role filters and totals beyond the first 200 entries', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  await seed();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const d = ctx.firestore();
+    for (let start = 0; start < 211; start += 70) {
+      const batch = writeBatch(d);
+      for (let i = start; i < Math.min(start + 70, 211); ++i) {
+        const uid = 'peer' + i;
+        batch.set(doc(d, memberPath(uid)), member(uid, 'active', 'moderator'));
+        batch.set(doc(d, clubPath + '/posts/' + uid), notice('owner'));
+        batch.set(doc(d, clubPath + '/ledger/' + uid), {
+          createdAt: serverTimestamp(), kind: i % 2 ? 'income' : 'expense',
+          paise: 100, voided: i === 210
+        });
+      }
+      await batch.commit();
+    }
+  });
+  const d = db('owner');
+  const records = collection(d, clubPath + '/clubMembers');
+  const staff = query(records, where('status', '==', 'active'), where('role', 'in', ['admin', 'moderator']));
+  const ledger = collection(d, clubPath + '/ledger');
+  const notices = query(collection(d, clubPath + '/posts'), where('kind', '==', 'announcement'), orderBy('createdAt', 'desc'));
+  for (const [source, count] of [[staff, 213], [notices, 212], [query(ledger, orderBy('createdAt', 'desc')), 211]]) {
+    assert.equal((await getCountFromServer(source)).data().count, count);
+    const seen = new Set();
+    let cursor;
+    do {
+      const page = await getDocs(query(source, ...(cursor ? [startAfter(cursor)] : []), limit(31)));
+      for (const row of page.docs.slice(0, 30)) {
+        assert.ok(!seen.has(row.id));
+        seen.add(row.id);
+      }
+      cursor = page.size === 31 ? page.docs[29] : null;
+    } while (cursor);
+    assert.equal(seen.size, count);
+  }
+  for (const kind of ['income', 'expense']) {
+    const valid = query(ledger, where('voided', '==', false), where('kind', '==', kind));
+    assert.equal((await getAggregateFromServer(valid, { amount: sum('paise') })).data().amount, 10500);
+  }
+  await assertFails(getCountFromServer(collection(db('student'), clubPath + '/ledger')));
 });

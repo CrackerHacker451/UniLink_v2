@@ -2,7 +2,15 @@ package com.example.unilink.activities
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
+import androidx.lifecycle.lifecycleScope
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Scale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -19,7 +27,7 @@ class ImageEditorActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityImageEditorBinding
     private var sourceBitmap: Bitmap? = null
-    private var processedBitmap: Bitmap? = null
+    private var saving = false
 
     private var currentFilter: FilterType = FilterType.ORIGINAL
     private var currentBrightness: Float = 0f
@@ -33,6 +41,16 @@ class ImageEditorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityImageEditorBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        binding.ivPreviewSurface.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateMatrix() }
+        currentRotation = savedInstanceState?.getFloat("rotation") ?: 0f
+        isFlipped = savedInstanceState?.getBoolean("flip") ?: false
+        currentFilter = FilterType.entries.getOrNull(savedInstanceState?.getInt("filter") ?: 0) ?: FilterType.ORIGINAL
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -56,30 +74,45 @@ class ImageEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadSourceBitmap(uri: Uri) {
-        try {
-            val inputStream = contentResolver.openInputStream(uri)
-            val original = BitmapFactory.decodeStream(inputStream)
-            inputStream?.close()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putFloat("rotation", currentRotation)
+        outState.putBoolean("flip", isFlipped)
+        outState.putInt("filter", currentFilter.ordinal)
+    }
 
-            if (original != null) {
-                // Downscale if bitmap is huge for fast real-time filter rendering
-                val maxDimension = 1920
-                sourceBitmap = if (original.width > maxDimension || original.height > maxDimension) {
-                    val scale = maxDimension.toFloat() / Math.max(original.width, original.height).toFloat()
-                    Bitmap.createScaledBitmap(original, (original.width * scale).toInt(), (original.height * scale).toInt(), true)
-                } else {
-                    original
-                }
-                applyCurrentTransformations()
-            } else {
-                Toast.makeText(this, "Unable to load image", Toast.LENGTH_SHORT).show()
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        super.onRestoreInstanceState(savedInstanceState)
+        currentBrightness = binding.sliderBrightness.value
+        currentContrast = binding.sliderContrast.value / 100f
+        currentSaturation = binding.sliderSaturation.value / 100f
+        binding.tvBrightnessValue.text = currentBrightness.toInt().toString()
+        binding.tvContrastValue.text = String.format("%.1f", currentContrast)
+        binding.tvSaturationValue.text = String.format("%.1f", currentSaturation)
+        applyCurrentTransformations()
+    }
+
+    private fun loadSourceBitmap(uri: Uri) {
+        binding.btnSaveEditedPhoto.isEnabled = false
+        binding.btnSaveEditedPhoto.text = "Loading…"
+        lifecycleScope.launch {
+            val request = ImageRequest.Builder(this@ImageEditorActivity)
+                .data(uri).size(1920, 1920).scale(Scale.FIT)
+                .precision(coil.size.Precision.EXACT).allowHardware(false)
+                .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                .build()
+            val bitmap = (imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+            if (isFinishing || isDestroyed) return@launch
+            if (bitmap == null) {
+                Toast.makeText(this@ImageEditorActivity, "Unable to open this photo. Try another image.", Toast.LENGTH_LONG).show()
                 finish()
+                return@launch
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            Toast.makeText(this, "Error opening photo: ${e.message}", Toast.LENGTH_SHORT).show()
-            finish()
+            sourceBitmap = bitmap
+            binding.ivPreviewSurface.setImageBitmap(bitmap)
+            applyCurrentTransformations()
+            binding.btnSaveEditedPhoto.isEnabled = true
+            binding.btnSaveEditedPhoto.text = "Apply"
         }
     }
 
@@ -90,8 +123,9 @@ class ImageEditorActivity : AppCompatActivity() {
                 text = filter.displayName
                 isCheckable = true
                 isChecked = (filter == currentFilter)
-                chipBackgroundColor = android.content.res.ColorStateList.valueOf(
-                    if (filter == currentFilter) android.graphics.Color.parseColor("#A855F7") else android.graphics.Color.parseColor("#1E293B")
+                chipBackgroundColor = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(0xFF6D28D9.toInt(), 0xFF1E293B.toInt())
                 )
                 setTextColor(android.graphics.Color.WHITE)
                 setOnClickListener {
@@ -175,39 +209,54 @@ class ImageEditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateMatrix() {
+        val view = binding.ivPreviewSurface
+        val drawable = view.drawable ?: return
+        if (view.width == 0 || view.height == 0) return
+        view.imageMatrix = ImageEditorUtils.transform(drawable.intrinsicWidth, drawable.intrinsicHeight,
+            view.width, view.height, currentRotation, isFlipped)
+    }
+
+    private fun selectedColors() = ImageEditorUtils.colorFilter(
+        currentFilter, currentBrightness, currentContrast, currentSaturation
+    )
+
     private fun applyCurrentTransformations() {
-        val bitmap = sourceBitmap ?: return
-        processedBitmap = ImageEditorUtils.applyFilterAndAdjustments(
-            source = bitmap,
-            filterType = currentFilter,
-            brightness = currentBrightness,
-            contrast = currentContrast,
-            saturation = currentSaturation,
-            rotationAngle = currentRotation,
-            flipHorizontal = isFlipped
-        )
-        binding.ivPreviewSurface.setImageBitmap(processedBitmap)
+        binding.ivPreviewSurface.colorFilter = selectedColors()
+        updateMatrix()
     }
 
     private fun saveAndReturn() {
-        val bitmap = processedBitmap ?: sourceBitmap ?: return
+        val bitmap = sourceBitmap ?: return
+        if (saving) return
+        saving = true
         binding.btnSaveEditedPhoto.isEnabled = false
-        binding.btnSaveEditedPhoto.text = "Saving..."
-
-        val tempUri = ImageEditorUtils.saveBitmapToTempUri(this, bitmap)
-        if (tempUri != null) {
-            val resultIntent = Intent().apply {
-                data = tempUri
-                putExtra("editedImageUri", tempUri.toString())
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        binding.btnSaveEditedPhoto.text = "Saving…"
+        binding.editControls.visibility = android.view.View.INVISIBLE
+        val colors = selectedColors()
+        val rotation = currentRotation
+        val flip = isFlipped
+        lifecycleScope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    ImageEditorUtils.export(applicationContext, bitmap, colors, rotation, flip)
+                }
+                if (isFinishing || isDestroyed) return@launch
+                setResult(RESULT_OK, Intent().apply {
+                    data = uri
+                    putExtra("editedImageUri", uri.toString())
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+                finish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                saving = false
+                binding.editControls.visibility = android.view.View.VISIBLE
+                binding.btnSaveEditedPhoto.isEnabled = true
+                binding.btnSaveEditedPhoto.text = "Apply"
+                Toast.makeText(this@ImageEditorActivity, "Couldn’t save the photo. Check storage and retry.", Toast.LENGTH_LONG).show()
             }
-            setResult(RESULT_OK, resultIntent)
-            Toast.makeText(this, "Photo enhanced & saved! ✨", Toast.LENGTH_SHORT).show()
-            finish()
-        } else {
-            binding.btnSaveEditedPhoto.isEnabled = true
-            binding.btnSaveEditedPhoto.text = "Apply Photo ✨"
-            Toast.makeText(this, "Failed to save edited photo", Toast.LENGTH_SHORT).show()
         }
     }
 }

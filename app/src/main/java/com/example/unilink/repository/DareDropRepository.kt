@@ -117,12 +117,6 @@ class DareDropRepository {
 
         db.collection("dare_drop").document("active_dare").set(data).addOnSuccessListener {
             onUpdate(ActiveDailyDare("active_dare", newDare.title, newDare.description, newDare.rewardCoins, expiresAt))
-            try {
-                com.example.unilink.repository.NotificationRepository().sendGlobalUpdateNotification(
-                    title = "🎯 New 24-Hour Dare Drop Live!",
-                    message = "Today's Challenge: ${newDare.title} (+25 UniCoins)"
-                ) {}
-            } catch (_: Exception) {}
         }
     }
 
