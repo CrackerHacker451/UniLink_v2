@@ -11,7 +11,7 @@
     <item
         android:id="@+id/nav_messages"
         android:icon="@drawable/ic_nav_chat"
-        android:title="Chat" />
+        android:title="Chats" />
     <item
         android:id="@+id/nav_projects"
         android:icon="@drawable/ic_nav_projects"

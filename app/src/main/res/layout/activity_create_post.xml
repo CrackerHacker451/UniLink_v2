@@ -36,6 +36,13 @@
             android:orientation="vertical"
             android:padding="20dp">
 
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:labelFor="@id/etPostContent"
+                style="@style/LobbySection"
+                android:text="Message or photo" />
+
             <EditText
                 android:id="@+id/etPostContent"
                 android:layout_width="match_parent"
@@ -43,7 +50,7 @@
                 android:background="@null"
                 android:gravity="top"
                 android:hint="What's on your mind?"
-                android:inputType="textMultiLine"
+                android:inputType="textMultiLine|textCapSentences"
                 android:minHeight="150dp"
                 android:textColor="?attr/textPrimaryColor"
                 android:textColorHint="?attr/textSecondaryColor"
@@ -65,7 +72,7 @@
                     android:layout_height="match_parent">
 
                     <ImageView
-                        android:id="@+id/ivPostImagePreview"
+                        android:id="@+id/ivPostImagePreview" android:contentDescription="Selected photo"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:scaleType="centerCrop" />
@@ -80,12 +87,12 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnEditPhoto"
                             android:layout_width="wrap_content"
-                            android:layout_height="36dp"
+                            android:layout_height="wrap_content" android:minHeight="48dp"
                             android:layout_marginEnd="8dp"
-                            android:text="✨ Edit &amp; Filter"
+                            android:text="Edit photo"
                             android:textAllCaps="false"
                             android:textColor="@color/white"
-                            android:textSize="11sp"
+                            android:textSize="14sp"
                             android:textStyle="bold"
                             app:cornerRadius="18dp"
                             app:backgroundTint="#B30F172A"
@@ -94,8 +101,8 @@
 
                         <ImageView
                             android:id="@+id/btnRemoveImage"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
+                            android:layout_width="48dp" android:contentDescription="Remove photo" android:focusable="true"
+                            android:layout_height="wrap_content" android:minHeight="48dp"
                             android:background="@drawable/bg_notification_badge"
                             android:padding="8dp"
                             android:src="@android:drawable/ic_menu_close_clear_cancel"
@@ -124,7 +131,7 @@
             <LinearLayout
                 android:id="@+id/btnAddPhoto"
                 android:layout_width="0dp"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content" android:minHeight="52dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_tag"
@@ -145,14 +152,14 @@
                     android:layout_marginStart="8dp"
                     android:text="Gallery"
                     android:textColor="?attr/textPrimaryColor"
-                    android:textSize="13sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/btnCameraPhoto"
                 android:layout_width="0dp"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content" android:minHeight="52dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_tag"
@@ -173,18 +180,16 @@
                     android:layout_marginStart="8dp"
                     android:text="Camera"
                     android:textColor="?attr/textPrimaryColor"
-                    android:textSize="13sp"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnPost"
-            style="@style/PrimaryButton"
+            style="@style/LobbyAction"
             android:layout_marginTop="16dp"
-            android:text="Post"
-            app:backgroundTint="?attr/accentColor"
-            android:textColor="@color/bg_dark" />
+            android:text="Publish post" />
 
     </LinearLayout>
 

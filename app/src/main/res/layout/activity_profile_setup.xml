@@ -30,7 +30,23 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/profileStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="?attr/textPrimaryColor"
+                android:textSize="16sp"
+                android:paddingBottom="12dp" />
+            <Button
+                android:id="@+id/retryProfile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Retry loading profile"
+                android:visibility="gone" />
 
             <!-- Profile Picture Section -->
             <RelativeLayout
@@ -58,20 +74,18 @@
                     android:layout_height="wrap_content"
                     android:layout_alignParentEnd="true"
                     android:layout_alignParentBottom="true"
-                    app:fabCustomSize="36dp"
+                    app:fabCustomSize="48dp"
                     android:src="@android:drawable/ic_menu_camera"
-                    app:tint="@color/white"
-                    app:backgroundTint="?attr/accentColor"
-                    android:contentDescription="Pick Image" />
+                    app:tint="#030712"
+                    app:backgroundTint="#06B6D4"
+                    android:contentDescription="Choose profile photo" />
             </RelativeLayout>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Basic Information"
-                android:textColor="?attr/accentColor"
-                android:textSize="12sp"
-                android:textStyle="bold"
+                style="@style/LobbySection"
                 android:textAllCaps="true"
                 android:letterSpacing="0.1" />
 
@@ -110,17 +124,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor"
-                    android:inputType="text" />
+                    android:inputType="textNoSuggestions" />
             </com.google.android.material.textfield.TextInputLayout>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="Identity"
-                android:textColor="?attr/accentColor"
-                android:textSize="12sp"
-                android:textStyle="bold"
+                android:text="Education"
+                style="@style/LobbySection"
                 android:textAllCaps="true"
                 android:letterSpacing="0.1" />
 
@@ -132,7 +144,7 @@
                 android:orientation="horizontal">
 
                 <RadioButton
-                    android:id="@+id/rbCollege"
+                    android:minHeight="48dp" android:id="@+id/rbCollege"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -141,7 +153,7 @@
                     android:textColor="?attr/textPrimaryColor" />
 
                 <RadioButton
-                    android:id="@+id/rbSchool"
+                    android:minHeight="48dp" android:id="@+id/rbSchool"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -252,9 +264,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
                 android:text="City and state (optional, visible to students)"
-                android:textColor="?attr/accentColor"
-                android:textSize="12sp"
-                android:textStyle="bold"
+                style="@style/LobbySection"
                 android:textAllCaps="true"
                 android:letterSpacing="0.1" />
 
@@ -338,9 +348,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
                 android:text="About You"
-                android:textColor="?attr/accentColor"
-                android:textSize="12sp"
-                android:textStyle="bold"
+                style="@style/LobbySection"
                 android:textAllCaps="true"
                 android:letterSpacing="0.1" />
 
@@ -360,7 +368,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="?attr/textPrimaryColor"
-                    android:maxLines="3" />
+                    android:inputType="textMultiLine|textCapSentences" android:maxLines="5" />
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
@@ -401,10 +409,10 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveProfile"
-                style="@style/PrimaryButton"
+                style="@style/LobbyAction"
                 android:layout_marginTop="40dp"
                 android:layout_marginBottom="40dp"
-                android:text="Finish Setup"
+                android:text="Save changes"
                 app:cornerRadius="16dp" />
 
         </LinearLayout>

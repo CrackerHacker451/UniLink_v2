@@ -189,6 +189,7 @@ private class ClubWrites(private val uid: String) {
         if (platform && tab == "Reports" && selected == null) db.collection("clubReports").whereEqualTo("status", "open") else null
     })
     var adminMenu by remember { mutableStateOf(false) }
+    val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
     BackHandler { if (selected != null) selected = null else onExit() }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -196,7 +197,7 @@ private class ClubWrites(private val uid: String) {
         topBar = {
             TopAppBar(
                 title = { Column { Text(if (selected == null) "Campus Clubs" else "Club workspace", fontWeight = FontWeight.Bold); Text("NEWTON'S LOBBY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } },
-                navigationIcon = { IconButton(onClick = { if (selected != null) selected = null else onExit() }) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
+                navigationIcon = { IconButton(onClick = { back.onBackPressed() }) { Icon(Icons.Default.ArrowBack, contentDescription = "Back") } },
                 actions = {
                     if (selected == null && platform) {
                         Box {
@@ -511,7 +512,7 @@ private fun sectionDescription(name: String): String = when (name) {
     Column(Modifier.fillMaxSize()) {
         if (panel != "Overview" && panel in panels) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { panel = "Overview" }) { Icon(Icons.Default.ArrowBack, null); Spacer(Modifier.width(6.dp)); Text("Dashboard") }
+                TextButton(onClick = { panel = "Overview" }) { Icon(Icons.Default.ArrowBack, null); Spacer(Modifier.width(6.dp)); Text("Club overview") }
                 Spacer(Modifier.weight(1f)); Text(panel, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         }

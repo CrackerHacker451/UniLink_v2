@@ -41,10 +41,20 @@
                         android:layout_height="0dp"
                         android:visibility="gone" />
 
+                    <ImageButton
+                        android:id="@+id/profileUp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_margin="16dp"
+                        android:background="@drawable/bg_tag"
+                        android:contentDescription="Back"
+                        android:src="@drawable/ic_lobby_up"
+                        app:tint="?attr/textPrimaryColor" />
+
                     <ImageView
                         android:id="@+id/btnSettings"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:layout_alignParentEnd="true"
                         android:layout_alignParentTop="true"
                         android:layout_margin="16dp"
@@ -120,7 +130,7 @@
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/cardWorldIdBadge"
                         android:layout_width="wrap_content"
-                        android:layout_height="28dp"
+                        android:layout_height="wrap_content" android:minHeight="48dp" android:focusable="true"
                         android:layout_marginTop="8dp"
                         app:cardBackgroundColor="#1F06B6D4"
                         app:cardCornerRadius="14dp"
@@ -136,15 +146,15 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="🌐"
-                                android:textSize="11sp" />
+                                android:textSize="14sp" />
                             <TextView
                                 android:id="@+id/tvWorldIdStatus"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="4dp"
                                 android:text="IDKit World ID Verified"
-                                android:textColor="#06B6D4"
-                                android:textSize="11sp"
+                                android:textColor="?attr/textPrimaryColor"
+                                android:textSize="14sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -198,7 +208,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Linkers"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="10sp"
+                                android:textSize="14sp"
                                 android:textStyle="bold"
                                 android:textAllCaps="true" />
                         </LinearLayout>
@@ -224,7 +234,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Coins"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="10sp"
+                                android:textSize="14sp"
                                 android:textStyle="bold"
                                 android:textAllCaps="true" />
                         </LinearLayout>
@@ -250,7 +260,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Linked"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="10sp"
+                                android:textSize="14sp"
                                 android:textStyle="bold"
                                 android:textAllCaps="true" />
                         </LinearLayout>
@@ -309,7 +319,7 @@
                         android:layout_height="wrap_content"
                         android:text="University Details"
                         android:textColor="?attr/accentColor"
-                        android:textSize="11sp"
+                        android:textSize="14sp"
                         android:textStyle="bold"
                         android:textAllCaps="true"
                         android:letterSpacing="0.05" />
@@ -376,7 +386,7 @@
                         android:layout_height="wrap_content"
                         android:text="Account &amp; Workspace Features"
                         android:textColor="?attr/accentColor"
-                        android:textSize="11sp"
+                        android:textSize="14sp"
                         android:textStyle="bold"
                         android:textAllCaps="true"
                         android:letterSpacing="0.05" />
@@ -419,7 +429,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Dark/Light themes, App Lock &amp; Privacy"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="11sp" />
+                                android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -462,7 +472,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Unlock Incognito, AI Assistant &amp; 2x Rewards"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="11sp" />
+                                android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -505,7 +515,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Shared study notes, papers &amp; project files"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="11sp" />
+                                android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -548,7 +558,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="Manage blocked users"
                                 android:textColor="?attr/textSecondaryColor"
-                                android:textSize="11sp" />
+                                android:textSize="14sp" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -571,7 +581,7 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnLink"
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="wrap_content" android:minHeight="52dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
                     android:text="Link UP"
@@ -585,7 +595,7 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnGrantStar"
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="wrap_content" android:minHeight="52dp"
                     android:layout_weight="1.2"
                     android:layout_marginEnd="6dp"
                     android:text="⭐ Grant Star"
@@ -599,7 +609,7 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMessage"
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="wrap_content" android:minHeight="52dp"
                     android:layout_weight="1"
                     android:text="Message"
                     android:textAllCaps="false"

@@ -54,15 +54,22 @@ class CreatePostActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityCreatePostBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.fitForm()
+        cameraImageUri = savedInstanceState?.getString("camera")?.let { Uri.parse(it) }
+        savedInstanceState?.getString("photo")?.let {
+            selectedImageUri = Uri.parse(it)
+            binding.cardPremiumPhoto.visibility = android.view.View.VISIBLE
+            binding.ivPostImagePreview.load(selectedImageUri)
+        }
 
         val type = intent.getStringExtra("type") ?: "post"
         
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.title = if (type == "story") "Post Status" else "Create Post"
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
-        binding.btnPost.text = if (type == "story") "Post Status" else "Post"
+        binding.btnPost.text = if (type == "story") "Post Status" else "Publish post"
         binding.etPostContent.hint = if (type == "story") "Type your status..." else "What's on your mind?"
 
         binding.btnAddPhoto.setOnClickListener {
@@ -78,7 +85,7 @@ class CreatePostActivity : AppCompatActivity() {
                 cameraImageUri = uri
                 takePictureLauncher.launch(uri)
             } catch (e: Exception) {
-                Toast.makeText(this, "Camera error: ${e.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Camera unavailable. Choose a photo from Gallery.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -98,7 +105,7 @@ class CreatePostActivity : AppCompatActivity() {
 
         binding.btnPost.setOnClickListener {
             val content = binding.etPostContent.text.toString().trim()
-            if (content.isNotEmpty() || selectedImageUri != null) {
+            if (!binding.etPostContent.invalid(FormChecks.post(content, selectedImageUri != null, type == "story"))) {
                 binding.btnPost.isEnabled = false
                 binding.btnPost.text = "Publishing..."
 
@@ -109,17 +116,21 @@ class CreatePostActivity : AppCompatActivity() {
                             performPost(type, content, url)
                         } else {
                             binding.btnPost.isEnabled = true
-                            binding.btnPost.text = "Publish Post ✨"
+                            binding.btnPost.text = if (type == "story") "Post Status" else "Publish post"
                             Toast.makeText(this, "Photo upload failed. Check network connection and try again.", Toast.LENGTH_LONG).show()
                         }
                     }
                 } else {
                     performPost(type, content, null)
                 }
-            } else {
-                Toast.makeText(this, "Please enter some text or attach an image", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("camera", cameraImageUri?.toString())
+        outState.putString("photo", selectedImageUri?.toString())
+        super.onSaveInstanceState(outState)
     }
 
     private fun performPost(type: String, content: String, imageUrl: String?) {
@@ -146,7 +157,7 @@ class CreatePostActivity : AppCompatActivity() {
             postRepository.createPost(content, imageUrl) { success ->
                 if (isFinishing || isDestroyed) return@createPost
                 binding.btnPost.isEnabled = true
-                binding.btnPost.text = "Post"
+                binding.btnPost.text = "Publish post"
                 if (success) {
                     Toast.makeText(this, "Posted!", Toast.LENGTH_SHORT).show()
                     finish()

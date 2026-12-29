@@ -1,0 +1,43 @@
+name: Lobby Android UI smoke tests
+on:
+  pull_request:
+    paths:
+      - 'app/src/androidTest/**'
+      - '.github/workflows/lobby-ui.yml'
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: |
+          chmod +x gradlew
+          bash .github/scripts/gradle-check.sh :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM on the disposable runner
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb shell wm size 640x1136
+            adb shell wm density 320
+            adb shell settings put system font_scale 1.5
+            adb shell cmd uimode night yes
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.unilink.LobbyUiTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lobby-ui-results
+          path: app/build/reports/androidTests/
+          retention-days: 7

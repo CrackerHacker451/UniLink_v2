@@ -111,44 +111,6 @@ class LiveFeedRepository {
         }
     }
 
-    private fun getSampleCampusPulsePosts(): List<Post> {
-        return listOf(
-            Post(
-                postId = "sample_p1",
-                authorId = "user_aarav_sharma",
-                authorName = "Aarav Sharma",
-                authorMajor = "Computer Science",
-                content = "🚀 Just deployed our decentralized campus voting dApp with World ID 4.0 proof of human verification! Check it out in the Projects tab!",
-                postType = "twite",
-                tag = "#Hackathon2026",
-                likes = 42,
-                commentCount = 8
-            ),
-            Post(
-                postId = "sample_p2",
-                authorId = "user_sneha_reddy",
-                authorName = "Sneha Reddy",
-                authorMajor = "AI & Data Science",
-                content = "✨ Anyone interested in pair programming for Chainlink CRE workflow integration? Building an automated campus grant payout system! 💡",
-                postType = "twite",
-                tag = "#Chainlink",
-                likes = 35,
-                commentCount = 5
-            ),
-            Post(
-                postId = "sample_p3",
-                authorId = "user_rohan_verma",
-                authorName = "Rohan Verma",
-                authorMajor = "Fullstack & Cloud",
-                content = "📚 Shared comprehensive Kotlin Coroutines & Jetpack Compose notes in the Notes Vault! Feel free to download for midterms. 📖",
-                postType = "twite",
-                tag = "#NotesVault",
-                likes = 28,
-                commentCount = 4
-            )
-        )
-    }
-
     fun publishTwite(content: String, tag: String = "#General", onComplete: (Boolean) -> Unit) {
         val uid = auth.currentUser?.uid ?: return onComplete(false)
         val pulseId = db.collection("posts").document().id

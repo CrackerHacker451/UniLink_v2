@@ -310,8 +310,7 @@ class UserRepository {
             .addOnSuccessListener { document ->
                 try {
                     onResult(document.toObject(User::class.java))
-                } catch (e: Exception) {
-                    android.util.Log.e("UserRepository", "Error deserializing User $uid: ${e.message}")
+                } catch (_: Exception) {
                     onResult(null)
                 }
             }

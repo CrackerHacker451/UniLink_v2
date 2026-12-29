@@ -74,6 +74,7 @@ class ProfileActivity : AppCompatActivity() {
             }
         }
 
+        binding.profileUp.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
         setupClickListeners()
     }
 
@@ -180,7 +181,7 @@ class ProfileActivity : AppCompatActivity() {
 
     private fun setupLinkButton(uid: String) {
         val isLinked = currentUser?.linked?.contains(uid) == true
-        binding.btnLink.text = if (isLinked) "Unlink" else "Link UP"
+        binding.btnLink.text = if (isLinked) "Unlink" else "Link"
         binding.btnLink.setOnClickListener {
             HapticUtils.playSelection(it)
             if (isLinked) userRepository.unlinkUser(uid) { } else userRepository.linkUser(uid) { }

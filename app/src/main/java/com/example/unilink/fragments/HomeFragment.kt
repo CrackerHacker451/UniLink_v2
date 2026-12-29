@@ -1,5 +1,6 @@
 package com.example.unilink.fragments
 
+import com.example.unilink.utils.FeedState
 import android.animation.LayoutTransition
 import android.animation.ValueAnimator
 import android.content.Intent
@@ -63,7 +64,14 @@ class HomeFragment : Fragment() {
     private var renderWallet: (() -> Unit)? = null
     private var feedListener: ListenerRegistration? = null
     private var latestFeed: List<Post>? = null
-    private var feedLoadFailed = false
+    private fun showFeedState(state: FeedState, retry: (() -> Unit)? = null) {
+        val view = _binding?.tvFeedState ?: return
+        view.text = state.label
+        view.isVisible = state != FeedState.READY
+        view.setOnClickListener(if (retry == null) null else View.OnClickListener { retry() })
+        view.isClickable = retry != null
+        view.isFocusable = retry != null
+    }
     private val postBatchSize = 24
     private var visiblePostLimit = postBatchSize
     private var mayHaveOlderPosts = false
@@ -146,9 +154,11 @@ class HomeFragment : Fragment() {
     private fun observeNotifications() {
         notificationListener?.remove()
         notificationListener = notificationRepository.observeUnreadBadge { unreadCount ->
+            _binding?.btnNotifications?.contentDescription =
+                if (unreadCount > 0) "Notifications, $unreadCount unread" else "Notifications"
             _binding?.tvNotificationCount?.apply {
                 isVisible = unreadCount > 0
-                text = if (unreadCount > 9) "9+" else unreadCount.toString()
+                text = ""
             }
         }
     }
@@ -678,18 +688,23 @@ class HomeFragment : Fragment() {
         val generation = ++feedGeneration
         cancelFeedTimeout()
         feedListener?.remove()
+        var timedOut = false
+        showFeedState(when {
+            extending -> FeedState.OLDER
+            latestFeed.isNullOrEmpty() -> FeedState.LOADING
+            else -> FeedState.REFRESH
+        })
         val timeout = Runnable {
             val ui = _binding ?: return@Runnable
             if (generation != feedGeneration) return@Runnable
+            timedOut = true
             expandingFeed = false
             ui.swipeRefreshHome.isRefreshing = false
-            ui.tvFeedState.text = when {
-                extending -> "Older posts are taking longer. Tap to retry."
-                latestFeed.isNullOrEmpty() -> "Waiting for a connection. Tap to retry."
-                else -> "Showing saved posts. Tap to refresh."
-            }
-            ui.tvFeedState.isVisible = true
-            ui.tvFeedState.setOnClickListener { fetchFeed(limit) }
+            showFeedState(when {
+                extending -> FeedState.OLDER_FAILED
+                latestFeed.isNullOrEmpty() -> FeedState.WAITING
+                else -> FeedState.CACHE
+            }) { fetchFeed(limit) }
         }
         feedTimeout = timeout
         _binding?.root?.postDelayed(timeout, 10000)
@@ -697,39 +712,36 @@ class HomeFragment : Fragment() {
             if (generation != feedGeneration) return@failure
             cancelFeedTimeout()
             expandingFeed = false
-            feedLoadFailed = true
-            _binding?.let { binding ->
-                binding.swipeRefreshHome.isRefreshing = false
-                binding.tvFeedState.text = if (extending) "Could not load older posts. Tap to retry."
-                    else "Could not refresh campus feed. Pull down to retry."
-                binding.tvFeedState.isVisible = true
-                binding.tvFeedState.setOnClickListener(if (extending) View.OnClickListener { showOlderPosts() } else null)
-            }
+            _binding?.swipeRefreshHome?.isRefreshing = false
+            showFeedState(if (extending) FeedState.OLDER_FAILED else FeedState.FAILED) { fetchFeed(limit) }
         }) { posts, mayHaveOlder, fromCache ->
             if (generation != feedGeneration) return@observeHomePage
             val binding = _binding ?: return@observeHomePage
             // A sparse cache must not hide already displayed posts or end pagination.
-            if (fromCache && posts.size < latestFeed.orEmpty().size) return@observeHomePage
+            if (fromCache && posts.size < latestFeed.orEmpty().size) {
+                if (timedOut) showFeedState(FeedState.CACHE) { fetchFeed(limit) }
+                return@observeHomePage
+            }
             if (!fromCache) {
                 cancelFeedTimeout()
+                timedOut = true // Subsequent cache events have no pending timer.
                 visiblePostLimit = limit
                 mayHaveOlderPosts = mayHaveOlder
                 expandingFeed = false
                 binding.swipeRefreshHome.isRefreshing = false
             }
-            latestFeed = posts
-            feedLoadFailed = false
-            val canLookFurther = posts.isEmpty() && mayHaveOlderPosts
-            binding.tvFeedState.text = when {
-                expandingFeed -> "Loading older posts…"
-                canLookFurther -> "No posts in this batch. Tap to check older posts."
-                posts.isEmpty() && fromCache -> "Loading campus posts…"
-                else -> "No campus posts yet. Be the first to share an update."
+            val rows = com.example.unilink.utils.uniquePosts(posts) { it.postId }
+            latestFeed = rows
+            val state = if (fromCache && timedOut) {
+                if (limit > visiblePostLimit) FeedState.OLDER_FAILED else if (rows.isEmpty()) FeedState.WAITING else FeedState.CACHE
+            } else FeedState.snapshot(fromCache, rows.isEmpty(), mayHaveOlder, extending)
+            when {
+                state == FeedState.SEARCH -> showFeedState(state) { showOlderPosts() }
+                state.retry -> showFeedState(state) { fetchFeed(limit) }
+                else -> showFeedState(state)
             }
-            binding.tvFeedState.isVisible = posts.isEmpty()
-            binding.tvFeedState.setOnClickListener(if (canLookFurther) View.OnClickListener { showOlderPosts() } else null)
             binding.rvActivityFeed.visibility = View.VISIBLE
-            postAdapter.submitList(posts)
+            postAdapter.submitList(rows)
         }
     }
 
@@ -747,7 +759,6 @@ class HomeFragment : Fragment() {
         feedListener?.remove()
         notificationListener?.remove()
         latestFeed = null
-        feedLoadFailed = false
         visiblePostLimit = postBatchSize
         mayHaveOlderPosts = false
         expandingFeed = false
