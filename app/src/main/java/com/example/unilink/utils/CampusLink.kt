@@ -24,6 +24,7 @@ object CampusLink {
             return parse(uri.pathSegments.joinToString("/"))
         }
         return parse(intent.getStringExtra(EXTRA))
+            ?: if (intent.getBooleanExtra("openNotifications", false)) "notifications" else null
     }
 
     fun forward(from: Intent, to: Intent): Intent {
@@ -34,6 +35,7 @@ object CampusLink {
     fun consume(intent: Intent): String? {
         val route = destination(intent)
         intent.removeExtra(EXTRA)
+        intent.removeExtra("openNotifications")
         if (intent.data?.host == "campus") intent.data = null
         return route
     }

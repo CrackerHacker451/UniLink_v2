@@ -122,7 +122,6 @@ class MainActivity : AppCompatActivity() {
         com.example.unilink.services.FcmService.subscribeToGlobalUpdates()
         refreshFcmTokenOnLaunch()
         checkForAppUpdates()
-        openNotificationInbox(intent)
         openCampusDestination(intent)
     }
 
@@ -177,19 +176,11 @@ class MainActivity : AppCompatActivity() {
         com.example.unilink.services.FcmService.refreshToken()
     }
 
-    private fun openNotificationInbox(intent: Intent) {
-        if (intent.getBooleanExtra("openNotifications", false)) {
-            intent.removeExtra("openNotifications")
-            startActivity(Intent(this, NotificationsActivity::class.java))
-        }
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (auth.currentUser != null) {
             openCampusDestination(intent)
-            if (!isFinishing) openNotificationInbox(intent)
         } else if (com.example.unilink.utils.CampusLink.destination(intent) != null) {
             startActivity(com.example.unilink.utils.CampusLink.forward(intent, Intent(this, LoginActivity::class.java)))
             finish()

@@ -8,36 +8,46 @@ const { buildPush, CHAT_TYPES } = require("./payload");
 initializeApp();
 exports.deliverNotification = onDocumentCreated(
   "users/{receiverUid}/notifications/{notificationId}", async (event) => {
-    const record = event.data?.data();
+    if (!event.data) return;
     const { receiverUid, notificationId } = event.params;
-    if (!record || record.isRead !== false || typeof record.senderId !== "string" ||
-        !record.senderId || record.senderId === receiverUid) return;
     const db = getFirestore();
-    const targetId = typeof record.targetId === "string" && record.targetId.length <= 1500 &&
-      !record.targetId.includes("/") ? record.targetId : null;
-    if (CHAT_TYPES.has(record.type)) {
-      if (!targetId) return;
-      const chat = (await db.collection("chats").doc(targetId).get()).data();
-      if (!Array.isArray(chat?.participants) || !chat.participants.includes(receiverUid) ||
-          !chat.participants.includes(record.senderId)) return;
-    }
-    let callAllowed = false;
-    if (record.type === "video_call" && targetId) {
-      const call = (await db.collection("calls").doc(targetId).get()).data();
-      callAllowed = call?.callerId === record.senderId && call?.status === "active";
-    }
-    const registration = await db.collection("pushRegistrations").doc(receiverUid).get();
-    const token = registration.data()?.token;
-    const payload = buildPush({ receiverUid, notificationId, record, token, callAllowed });
+    const registration = db.collection("pushRegistrations").doc(receiverUid);
+    // Share the reservation with the HTTPS sender and recheck read state on retries.
+    const payload = await db.runTransaction(async tx => {
+      const record = (await tx.get(event.data.ref)).data();
+      const id = value => typeof value === "string" && value.length > 0 && value.length <= 128 &&
+        !value.includes("/") && value !== "." && value !== "..";
+      if (!record || record.notificationId !== notificationId || record.isRead !== false ||
+          record.pushAttemptedAt || !id(record.senderId) || record.senderId === receiverUid) return null;
+      const users = db.collection("users");
+      const [sender, receiver, device] = await tx.getAll(users.doc(record.senderId), users.doc(receiverUid), registration);
+      if (!sender.exists || !receiver.exists || sender.get("blockedUsers")?.includes?.(receiverUid) ||
+          receiver.get("blockedUsers")?.includes?.(record.senderId)) return null;
+      let call;
+      if (CHAT_TYPES.has(record.type) || record.type === "video_call") {
+        if (!id(record.targetId)) return null;
+        if (record.type === "video_call") {
+          call = (await tx.get(db.collection("calls").doc(record.targetId))).data();
+        } else {
+          const chat = (await tx.get(db.collection("chats").doc(record.targetId))).data();
+          if (!Array.isArray(chat?.participants) || !chat.participants.includes(receiverUid) ||
+              !chat.participants.includes(record.senderId)) return null;
+        }
+      }
+      const message = buildPush({ receiverUid, notificationId, record, token: device.get("token"), call });
+      if (message) tx.update(event.data.ref, { pushAttemptedAt: Date.now() });
+      return message;
+    });
     if (!payload) return;
+    const token = payload.token;
     try {
       await getMessaging().send(payload);
     } catch (error) {
       if (error.code === "messaging/registration-token-not-registered" ||
           error.code === "messaging/invalid-registration-token") {
         await db.runTransaction(async (tx) => {
-          const current = await tx.get(registration.ref);
-          if (current.data()?.token === token) tx.delete(registration.ref);
+          const current = await tx.get(registration);
+          if (current.data()?.token === token) tx.delete(registration);
         });
         return;
       }

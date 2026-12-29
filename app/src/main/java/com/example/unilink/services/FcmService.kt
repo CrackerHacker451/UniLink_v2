@@ -37,8 +37,12 @@ class FcmService : FirebaseMessagingService() {
         val body = data["body"] ?: message.notification?.body ?: "You have a new update"
         val callId = data["targetId"]
         val callerId = data["senderId"]
-        if (data["type"] == "video_call" && !callId.isNullOrBlank() && !callerId.isNullOrBlank()) {
-            NotificationHelper.showIncomingCallNotification(this, "Campus peer", callId, callerId)
+        if (data["type"] == "video_call") {
+            if (data["recipientUid"] != uid || callId.isNullOrBlank() || callId.length > 180 ||
+                callId.contains('/') || callerId.isNullOrBlank() || callerId == uid) return
+            val issuedAt = data["callCreatedAt"]?.toLongOrNull() ?: message.sentTime
+            val lifetime = com.example.unilink.utils.CallSession.remaining(issuedAt, System.currentTimeMillis())
+            NotificationHelper.showIncomingCallNotification(this, "Campus peer", callId, callerId, lifetime)
         } else {
             NotificationHelper.showNotification(this, title, body, notificationId = data["notificationId"])
         }

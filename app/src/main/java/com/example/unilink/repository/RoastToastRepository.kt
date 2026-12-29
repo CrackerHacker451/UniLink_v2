@@ -19,7 +19,6 @@ data class RoastPoll(
 class RoastToastRepository {
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
-    private val notificationRepository = NotificationRepository()
 
     fun createPoll(question: String, options: List<String>, onComplete: (Boolean) -> Unit) {
         val uid = auth.currentUser?.uid ?: return onComplete(false)
@@ -44,12 +43,6 @@ class RoastToastRepository {
 
             db.collection("roast_polls").document(pollId).set(pollData)
                 .addOnCompleteListener { task ->
-                    if (task.isSuccessful) {
-                        notificationRepository.sendGlobalUpdateNotification(
-                            title = "🔥 New Roast & Toast Poll!",
-                            message = "$name posted: '$question'"
-                        ) {}
-                    }
                     onComplete(task.isSuccessful)
                 }
         }.addOnFailureListener {

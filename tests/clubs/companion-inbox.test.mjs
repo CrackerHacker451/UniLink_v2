@@ -1,7 +1,7 @@
 import {after,before,test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
-import {doc,setDoc,getDoc,updateDoc,collection,query,where,getDocs,limit,orderBy,Timestamp} from 'firebase/firestore';
+import {doc,setDoc,getDoc,updateDoc,collection,query,where,getDocs,limit,orderBy,serverTimestamp,Timestamp} from 'firebase/firestore';
 let env;
 before(async()=>{
  env=await initializeTestEnvironment({projectId:'demo-unilink-companion-inbox',
@@ -30,4 +30,17 @@ test('web conversation list only queries participant rooms',async()=>{
  const result=await assertSucceeds(getDocs(query(collection(a,'chats'),where('participants','array-contains','alice'),limit(30))));
  if(result.docs.length!==1||result.docs[0].id!=='alice_bob') throw Error('unexpected chat list');
  await assertFails(getDoc(doc(a,'chats','bob_carol')));
+});
+
+test('only administrators may issue release and reward notifications', async () => {
+  const admin = env.authenticatedContext('staff', {email:'admin@nl-lobby.app',
+    email_verified:true, nstEmail:'admin@nl-lobby.app'}).firestore();
+  const send = (client, senderId, type) => setDoc(doc(client,'users','alice','notifications',type), {
+    senderId, notificationId:type, type, timestamp:serverTimestamp(), isRead:false
+  });
+  for (const type of ['reward','system_update']) {
+    await assertFails(send(db('bob'),'bob',type));
+    await assertSucceeds(send(admin,'staff',type));
+  }
+  await assertSucceeds(send(db('bob'),'bob','chat'));
 });

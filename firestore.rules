@@ -206,6 +206,7 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
           request.resource.data.isRead is bool;
         allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid &&
+          (!(request.resource.data.get('type', '') in ['system_update', 'reward']) || isAdmin()) &&
           request.resource.data.notificationId == notificationId && request.resource.data.isRead == false &&
           request.resource.data.timestamp == request.time &&
           !request.resource.data.keys().hasAny(['pushAttemptedAt']);
@@ -587,15 +588,72 @@ service cloud.firestore {
     }
 
     // WebRTC Signaling & Random Match
-    match /random_matches/{userId} {
-      allow read, write: if isAuthenticated();
+    // Only a pair of fresh opt-ins can transition together. Profiles stay owner-controlled.
+    match /matchQueue/{uid} {
+      function waiting(d) {
+        return isOwner(uid) && d.keys().hasOnly(['state','ticket','topic','joinedAt','skip']) &&
+          d.state == 'waiting' && d.joinedAt == request.time && d.ticket is string &&
+          d.ticket.size() == 36 && d.topic in ['any','study','social'] && d.skip is string && d.skip.size() <= 128;
+      }
+      function pair(d) {
+        let other = /databases/$(database)/documents/matchQueue/$(d.peer);
+        let before = get(other).data;
+        let after = getAfter(other).data;
+        return d.peer != uid && request.auth.uid in [uid,d.peer] &&
+          resource.data.state == 'waiting' && before.state == 'waiting' &&
+          resource.data.joinedAt + duration.value(25,'s') > request.time &&
+          d.diff(resource.data).affectedKeys().hasOnly(['state','peer','callId']) &&
+          d.state == 'paired' && d.callId.matches('session_[a-f0-9-]{36}') &&
+          d.skip != d.peer && (d.topic == 'any' || before.topic == 'any' || before.topic == d.topic) &&
+          after.state == 'paired' && after.peer == uid && after.callId == d.callId &&
+          !(d.peer in get(/databases/$(database)/documents/users/$(uid)).data.get('blockedUsers',[]));
+      }
+      allow get: if isOwner(uid) || (isSignedIn() && resource.data.state == 'waiting');
+      allow list: if isSignedIn() && resource.data.state == 'waiting' && request.query.limit <= 30;
+      allow create: if waiting(request.resource.data);
+      allow update: if waiting(request.resource.data) || (isSignedIn() && pair(request.resource.data));
+      allow delete: if isOwner(uid);
     }
 
     match /calls/{channelId} {
-      allow read, write: if isAuthenticated();
-
-      match /{subcollection=**} {
-        allow read, write: if isAuthenticated();
+      function participant(d) {
+        return isSignedIn() && request.auth.uid in [d.callerId, d.calleeId];
+      }
+      function ended(d) {
+        return d.status in ['ended_by_user','skipped','declined','ended','failed','missed'] &&
+          d.endedAt == request.time;
+      }
+      function description(sdp, kind) {
+        return sdp.type == kind && sdp.description is string && sdp.description.size() > 0 && sdp.description.size() <= 100000;
+      }
+      function start(d) {
+        return d.callerId == request.auth.uid && d.calleeId is string && d.calleeId != d.callerId &&
+          !(d.callerId in get(/databases/$(database)/documents/users/$(d.calleeId)).data.get('blockedUsers',[])) &&
+          ((d.keys().hasOnly(['callerId','calleeId','status','endedAt']) && ended(d)) ||
+          (d.keys().hasOnly(['callerId','calleeId','status','createdAt','offer','callerCamera']) &&
+           d.status == 'active' && d.createdAt == request.time && d.callerCamera is bool && description(d.offer,'offer')));
+      }
+      function change(d) {
+        let keys = d.diff(resource.data).affectedKeys();
+        return resource.data.status == 'active' && (
+          (keys.hasOnly(['status','endedAt']) && ended(d)) ||
+          (request.auth.uid == resource.data.callerId && keys.hasOnly(['callerCamera']) && d.callerCamera is bool) ||
+          (request.auth.uid == resource.data.calleeId && d.calleeCamera is bool &&
+            (keys.hasOnly(['calleeCamera']) || (keys.hasOnly(['answer','calleeCamera']) &&
+             !('answer' in resource.data) && description(d.answer,'answer') &&
+             resource.data.createdAt + duration.value(60,'s') > request.time))));
+      }
+      allow get: if isSignedIn() && (resource == null || participant(resource.data));
+      allow create: if isSignedIn() && start(request.resource.data);
+      allow update: if participant(resource.data) && change(request.resource.data);
+      match /candidates/{candidateId} {
+        function parentCall() {
+          return get(/databases/$(database)/documents/calls/$(channelId)).data;
+        }
+        allow read: if participant(parentCall());
+        allow create: if participant(parentCall()) && parentCall().status == 'active' &&
+          request.resource.data.senderId == request.auth.uid && request.resource.data.candidate is string &&
+          request.resource.data.candidate.size() <= 4096 && request.resource.data.sdpMLineIndex is int;
       }
     }
 

@@ -24,6 +24,8 @@ import androidx.core.view.updateLayoutParams
 import coil.load
 import coil.transform.CircleCropTransformation
 import com.example.unilink.R
+import com.example.unilink.utils.CallSession
+import com.example.unilink.utils.ThemeUtils
 import com.example.unilink.databinding.ActivityVideoCallBinding
 import com.example.unilink.webrtc.WebRtcClient
 import com.google.firebase.auth.FirebaseAuth
@@ -63,7 +65,7 @@ class VideoCallActivity : AppCompatActivity() {
     private var renderersInitialized = false
     private val outgoing = ArrayList<IceCandidate>()
     private val incoming = ArrayList<IceCandidate>()
-    private val terminal = setOf("ended_by_user", "skipped", "declined", "ended", "failed")
+    private val terminal = setOf("ended_by_user", "skipped", "declined", "ended", "failed", "missed")
     private val callRef get() = db.collection("calls").document(channelId)
     private val audio get() = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val tick = object : Runnable {
@@ -74,7 +76,12 @@ class VideoCallActivity : AppCompatActivity() {
             handler.postDelayed(this, 1000)
         }
     }
-    private val timeout = Runnable { if (!closing && !connected) finishCall("failed", "Connection timed out. Try calling again.") }
+    private val timeout = Runnable {
+        if (!closing && !connected) {
+            if (isOffer && !random && !remoteSdpSet && !remoteSdpPending) finishCall("missed", "No answer")
+            else finishCall("failed", "Connection timed out. Try calling again.")
+        }
+    }
 
     private fun ui(action: () -> Unit) = runOnUiThread {
         if (!closing && !isFinishing && !isDestroyed) action()
@@ -93,14 +100,22 @@ class VideoCallActivity : AppCompatActivity() {
         partnerId = intent.getStringExtra("partnerId").orEmpty()
         uid = auth.currentUser?.uid.orEmpty()
         isOffer = intent.getBooleanExtra("isOffer", false)
-        random = channelId.startsWith("session_") || intent.getBooleanExtra("isRandomMatch", false)
+        // An inbox document must never select the random-match path by its ID.
+        random = intent.getBooleanExtra("isRandomMatch", false)
         if (uid.isBlank() || partnerId.isBlank() || partnerId == uid || channelId.isBlank() ||
             channelId.length > 180 || channelId.contains('/')) {
             Toast.makeText(this, "Invalid or expired call", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
-        com.example.unilink.utils.NotificationHelper.cancelCallNotification(this)
+        if (!StudentSession.allows(auth.currentUser) ||
+            (ThemeUtils.isAppLockEnabled(this) && !ThemeUtils.isBiometricSessionPassed())) {
+            startActivity(Intent(this, SplashActivity::class.java).putExtra("openNotifications", true))
+            closing = true
+            finish()
+            return
+        }
+        com.example.unilink.utils.NotificationHelper.cancelCallNotification(this, channelId)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             binding.topBar.updateLayoutParams<android.view.ViewGroup.MarginLayoutParams> { topMargin = bars.top + dp(12) }
@@ -122,14 +137,26 @@ class VideoCallActivity : AppCompatActivity() {
         })
         setupControls()
         controlsEnabled(false)
-        if (isOffer || random) requestMedia()
+        if (random) {
+            val queue = db.collection("matchQueue")
+            queue.document(uid).get(com.google.firebase.firestore.Source.SERVER).addOnCompleteListener(this) { task ->
+                ui {
+                    val ticket = if (task.isSuccessful) task.result else null
+                    val joinedAt = ticket?.getTimestamp("joinedAt")?.toDate()?.time
+                    if (ticket == null || ticket.getString("peer") != partnerId || ticket.getString("callId") != channelId ||
+                        joinedAt == null || CallSession.remaining(joinedAt, System.currentTimeMillis()) == 0L) {
+                        finishCall(null, "This match expired. Please retry.")
+                    } else requestMedia()
+                }
+            }
+        } else if (isOffer) requestMedia()
         else {
             // A stale notification must not start the camera or microphone.
             callRef.get(com.google.firebase.firestore.Source.SERVER).addOnCompleteListener(this) { task ->
                 ui {
                     val doc = if (task.isSuccessful) task.result else null
                     val created = doc?.getTimestamp("createdAt")?.toDate()?.time
-                    val expired = created != null && System.currentTimeMillis() - created > 60_000L
+                    val expired = CallSession.remaining(created, System.currentTimeMillis()) == 0L
                     if (doc == null || !doc.exists() || doc.getString("status") != "active" ||
                         doc.getString("callerId") != partnerId || doc.getString("calleeId") != uid ||
                         doc.get("offer") == null || doc.get("answer") != null || expired) {
@@ -293,7 +320,7 @@ class VideoCallActivity : AppCompatActivity() {
             }
             controlsEnabled(true)
             listen()
-            handler.postDelayed(timeout, 45_000)
+            handler.postDelayed(timeout, CallSession.WINDOW_MS)
             if (isOffer) client.createOffer(createObserver())
         } catch (e: Exception) {
             Log.w("VideoCall", "Media initialization failed", e)
@@ -328,6 +355,9 @@ class VideoCallActivity : AppCompatActivity() {
             } else {
                 if (!doc.exists() || doc.getString("status") != "active" ||
                     doc.getString("callerId") != partnerId || doc.getString("calleeId") != uid) return@runTransaction false
+                if (doc.get("answer") != null || doc.get("offer") == null ||
+                    CallSession.remaining(doc.getTimestamp("createdAt")?.toDate()?.time, System.currentTimeMillis()) == 0L)
+                    return@runTransaction false
                 tx.update(callRef, mapOf("answer" to payload, "calleeCamera" to cameraOn))
             }
             true
@@ -346,7 +376,7 @@ class VideoCallActivity : AppCompatActivity() {
     }
 
     private fun listen() {
-        callListener = callRef.addSnapshotListener { doc, error -> ui {
+        callListener = callRef.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { doc, error -> ui {
             if (error != null) { finishCall("failed", "Signaling unavailable."); return@ui }
             if (doc == null || !doc.exists()) return@ui
             val expectedCaller = if (isOffer) uid else partnerId
@@ -355,8 +385,15 @@ class VideoCallActivity : AppCompatActivity() {
                 finishCall(null, "Invalid call participants."); return@ui
             }
             if (doc.getString("status") in terminal) {
-                finishCall(null, "Call ended"); return@ui
+                val reason = when (doc.getString("status")) {
+                    "declined" -> "Call declined"
+                    "failed" -> "Call failed"
+                    "missed" -> "No answer"
+                    else -> "Call ended"
+                }
+                finishCall(null, reason); return@ui
             }
+            if (iceListener == null && !doc.metadata.hasPendingWrites()) listenForCandidates()
             remoteCameraOn = doc.getBoolean(if (isOffer) "calleeCamera" else "callerCamera") ?: true
             renderRemote()
             if (remoteSdpSet || remoteSdpPending) return@ui
@@ -377,8 +414,11 @@ class VideoCallActivity : AppCompatActivity() {
                 override fun onSetFailure(p0: String?) = ui { finishCall("failed", "Could not negotiate call.") }
             })
         }}
+    }
+
+    private fun listenForCandidates() {
         iceListener = callRef.collection("candidates").addSnapshotListener { snap, error -> ui {
-            if (error != null || snap == null) return@ui
+            if (error != null || snap == null) { finishCall("failed", "Could not receive connection details."); return@ui }
             snap.documentChanges.filter { it.type == DocumentChange.Type.ADDED }.forEach { change ->
                 val data = change.document
                 if (data.getString("senderId") != partnerId) return@forEach
@@ -413,6 +453,13 @@ class VideoCallActivity : AppCompatActivity() {
                         "status" to newStatus, "endedAt" to FieldValue.serverTimestamp()))
                 }
                 null
+            }
+        }
+        if (random && auth.currentUser?.uid == uid) {
+            val ticket = db.collection("matchQueue").document(uid)
+            db.runTransaction { tx ->
+                if (tx.get(ticket).getString("callId") == channelId) tx.delete(ticket)
+                true
             }
         }
         if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

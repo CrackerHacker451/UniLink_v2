@@ -1,6 +1,5 @@
 package com.example.unilink.activities
 
-import com.example.unilink.utils.StudentEmailValidator
 import com.google.firebase.auth.FirebaseUser
 
 // Re-check the signed token after process death. Rules also check it on every request.
@@ -12,13 +11,11 @@ internal object StudentSession {
         accepted = null
         user.getIdToken(true).addOnCompleteListener { result ->
             val claims = if (result.isSuccessful) result.result?.claims else null
-            val isEmailValid = !user.email.isNullOrBlank() && (
-                StudentEmailValidator.isStudentEmail(user.email) ||
-                claims?.get("nstEmail") == user.email
-            )
             val status = when {
                 claims == null -> Status.TOKEN_ERROR
-                !user.isEmailVerified || !isEmailValid -> Status.UNVERIFIED
+                !user.isEmailVerified || user.email.isNullOrBlank() ||
+                    claims["email_verified"] != true -> Status.UNVERIFIED
+                claims["nstEmail"] != user.email -> Status.MISSING_ENROLLMENT
                 else -> Status.APPROVED
             }
             if (status == Status.APPROVED) accepted = user

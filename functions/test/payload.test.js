@@ -18,8 +18,15 @@ test("self, read and unregistered notifications are skipped", () => {
 });
 test("call alerts require validated signaling and expire quickly", () => {
   const call = { ...input, record: { ...input.record, type: "video_call", targetId: "call1" } };
-  assert.equal(buildPush(call).data.type, "activity");
-  const p = buildPush({ ...call, callAllowed: true });
+  const now = 100000;
+  const offer = {callerId:"sender",calleeId:"receiver",status:"active",offer:{description:"sdp"},createdAt:{toMillis:()=>now}};
+  assert.equal(buildPush(call),null);
+  for (const change of [{calleeId:"another"},{callerId:"another"},{answer:{}},{status:"ended"},{createdAt:null}]) {
+    assert.equal(buildPush({...call,call:{...offer,...change},now}),null);
+  }
+  assert.equal(buildPush({...call,call:offer,now:now+60000}),null);
+  assert.equal(buildPush({...call,call:offer,now:now+51000}).android.ttl,9000);
+  const p = buildPush({ ...call, call:offer, now });
   assert.equal(p.data.targetId, "call1");
   assert.equal(p.android.ttl, 60000);
 });
