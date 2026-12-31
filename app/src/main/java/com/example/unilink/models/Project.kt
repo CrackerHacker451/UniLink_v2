@@ -69,13 +69,10 @@ data class Project(
     // Helper to get title regardless of source
     @get:Exclude
     val displayTitle: String
-        get() = if (!storedDisplayTitle.isNullOrEmpty()) {
-            storedDisplayTitle!!
-        } else if (source == "newtonslobby") {
-            webName ?: title?.ifEmpty { "Untitled Web Project" } ?: "Untitled Web Project"
-        } else {
-            title?.ifEmpty { "Untitled Project" } ?: "Untitled Project"
-        }
+        get() = storedDisplayTitle?.takeIf { it.isNotBlank() }
+            ?: webName?.takeIf { it.isNotBlank() }
+            ?: title?.takeIf { it.isNotBlank() }
+            ?: if (source == "newtonslobby") "Untitled Web Project" else "Untitled Project"
 
     @get:Exclude
     val effectiveMaxMembers: Int

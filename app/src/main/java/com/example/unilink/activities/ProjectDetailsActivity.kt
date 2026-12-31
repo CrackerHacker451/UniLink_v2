@@ -1,10 +1,16 @@
 package com.example.unilink.activities
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -18,6 +24,7 @@ import com.example.unilink.databinding.ActivityProjectDetailsBinding
 import com.example.unilink.models.Project
 import com.example.unilink.repository.ProjectRepository
 import com.example.unilink.repository.UserRepository
+import com.example.unilink.utils.CampusLink
 import com.example.unilink.utils.ThemeUtils
 import com.google.android.material.chip.Chip
 import com.google.firebase.auth.FirebaseAuth
@@ -29,10 +36,11 @@ class ProjectDetailsActivity : AppCompatActivity() {
     private val userRepository = UserRepository()
     private val storageRepository = com.example.unilink.repository.StorageRepository()
     private val auth = FirebaseAuth.getInstance()
-    
+
     private var projectId: String? = null
     private var project: Project? = null
     private var bannerVersion = 0
+    private var memberLoadVersion = 0
 
     private val pickBannerLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
@@ -57,27 +65,42 @@ class ProjectDetailsActivity : AppCompatActivity() {
         binding = ActivityProjectDetailsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        val baseButtonMargin = (24 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.projectDetailsRoot) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.toolbar.updatePadding(top = bars.top)
+            (binding.btnMainAction.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.bottomMargin = baseButtonMargin + bars.bottom
+                binding.btnMainAction.layoutParams = lp
+            }
+            binding.projectDetailsScroll.updatePadding(bottom = bars.bottom)
+            insets
+        }
+
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         projectId = intent.getStringExtra("projectId")
-        
+
         // Initialize RecyclerView layoutManager and empty adapter immediately to prevent "No adapter attached" warning
         binding.rvMembers.layoutManager = LinearLayoutManager(this)
         binding.rvMembers.adapter = LeaderboardAdapter(emptyList()) {}
 
+        binding.btnTeamChat.visibility = View.GONE
         loadProjectDetails()
 
         binding.btnShare.setOnClickListener {
             val id = projectId ?: return@setOnClickListener
-            val shareUrl = runCatching { com.example.unilink.utils.CampusLink.teamWebUrl(id) }.getOrNull() ?: return@setOnClickListener
+            val shareUrl = runCatching { CampusLink.teamWebUrl(id) }.getOrNull() ?: return@setOnClickListener
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, "Join my project team on Newton's Lobby: $shareUrl")
             }
             startActivity(Intent.createChooser(intent, "Share Team"))
         }
+
+        binding.btnOpenOnWeb.setOnClickListener { openTeamOnWebsite() }
 
         binding.btnWorldIdBoost.setOnClickListener {
             val id = projectId ?: return@setOnClickListener
@@ -88,13 +111,14 @@ class ProjectDetailsActivity : AppCompatActivity() {
         binding.btnArkivWeb3Ledger.setOnClickListener {
             val id = projectId ?: "project_1"
             val title = project?.displayTitle ?: "Student Project"
+            val canonicalUrl = runCatching { CampusLink.teamWebUrl(id) }.getOrDefault(CampusLink.teamsWebUrl())
             lifecycleScope.launch {
                 val service = com.example.unilink.repository.ArkivDatabaseService()
-                val entity = service.createEntityOnArkivChain("posts", title, "https://uni-link-b7f2c.web.app/#team/$id", 30)
+                val entity = service.createEntityOnArkivChain("posts", title, canonicalUrl, 30)
                 val explorerUrl = service.getArkivExplorerUrl(entity.txHash)
                 Toast.makeText(this@ProjectDetailsActivity, "🌐 Arkiv DB-Chain Entity: ${entity.txHash.take(16)}...", Toast.LENGTH_LONG).show()
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(explorerUrl)))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(explorerUrl)))
                 } catch (_: Exception) {}
             }
         }
@@ -118,6 +142,26 @@ class ProjectDetailsActivity : AppCompatActivity() {
                     .show()
             }
         }
+    }
+
+    private fun openTeamOnWebsite() {
+        val id = projectId ?: return
+        val webUrl = runCatching { CampusLink.teamWebUrl(id) }.getOrDefault(CampusLink.teamsWebUrl())
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openWorkspaceChat(target: Project) {
+        val intent = Intent(this, ChatActivity::class.java).apply {
+            putExtra("chatId", target.projectId)
+            putExtra("chatName", target.displayTitle)
+            putExtra("isGroup", true)
+            putExtra("isProjectSync", true)
+        }
+        startActivity(intent)
     }
 
     private fun showComposeBottomSheet(content: @androidx.compose.runtime.Composable (com.google.android.material.bottomsheet.BottomSheetDialog) -> Unit) {
@@ -156,7 +200,7 @@ class ProjectDetailsActivity : AppCompatActivity() {
 
     private fun loadProjectDetails() {
         val id = projectId ?: return
-        
+
         val version = ++bannerVersion
         projectRepository.getProjectById(id) { foundProject ->
             if (isFinishing || isDestroyed) return@getProjectById
@@ -184,9 +228,21 @@ class ProjectDetailsActivity : AppCompatActivity() {
         binding.tvStatus.text = project.status ?: "Open"
         binding.tvTeamSize.text = "${project.members.size} / ${project.effectiveMaxMembers} members"
 
-        // Skills
+        when (project.source) {
+            "newtonslobby" -> {
+                binding.tvSourceBadge.text = getString(R.string.project_source_web)
+                binding.tvSourceBadge.visibility = View.VISIBLE
+            }
+            "unilink_web_platform" -> {
+                binding.tvSourceBadge.text = getString(R.string.project_source_web_event)
+                binding.tvSourceBadge.visibility = View.VISIBLE
+            }
+            else -> binding.tvSourceBadge.visibility = View.GONE
+        }
+
+        // Skills (honor both Android skillsRequired and website skills)
         binding.cgSkills.removeAllViews()
-        project.skillsRequired?.forEach { skill ->
+        project.effectiveSkills.forEach { skill ->
             val chip = Chip(this).apply {
                 text = skill
                 isClickable = false
@@ -196,20 +252,23 @@ class ProjectDetailsActivity : AppCompatActivity() {
             binding.cgSkills.addView(chip)
         }
 
-        // Members List
+        // Members List with lifecycle guard and stable order
         binding.rvMembers.layoutManager = LinearLayoutManager(this)
-        val memberList = mutableListOf<com.example.unilink.models.User>()
         val members = project.members
+        val currentMemberLoad = ++memberLoadVersion
         if (members.isEmpty()) {
-            binding.rvMembers.adapter = null
+            binding.rvMembers.adapter = LeaderboardAdapter(emptyList()) {}
         } else {
+            val loadedById = mutableMapOf<String, com.example.unilink.models.User>()
             var loadedCount = 0
             members.forEach { memberId ->
                 userRepository.getUserById(memberId) { user ->
-                    user?.let { memberList.add(it) }
+                    if (isFinishing || isDestroyed || currentMemberLoad != memberLoadVersion) return@getUserById
+                    user?.let { loadedById[memberId] = it }
                     loadedCount++
                     if (loadedCount == members.size) {
-                        binding.rvMembers.adapter = LeaderboardAdapter(memberList) { clickedMember ->
+                        val ordered = members.mapNotNull { loadedById[it] }
+                        binding.rvMembers.adapter = LeaderboardAdapter(ordered) { clickedMember ->
                             val intent = Intent(this, ProfileActivity::class.java).apply {
                                 putExtra("userId", clickedMember.uid)
                             }
@@ -220,52 +279,83 @@ class ProjectDetailsActivity : AppCompatActivity() {
             }
         }
 
-        // Main Action Button
+        // Main Action Button & Team Chat visibility
         val currentUid = auth.currentUser?.uid ?: return
         val isMember = project.members.contains(currentUid)
         val isOwner = project.ownerId == currentUid
+
+        if (isMember || isOwner) {
+            binding.btnTeamChat.visibility = View.VISIBLE
+            binding.btnTeamChat.setOnClickListener { openWorkspaceChat(project) }
+        } else {
+            binding.btnTeamChat.visibility = View.GONE
+            binding.btnTeamChat.setOnClickListener(null)
+        }
 
         binding.btnMainAction.isEnabled = true
         if (isOwner) {
             binding.btnMainAction.text = "Project Dashboard (Owner)"
             binding.btnMainAction.setOnClickListener {
-                // Show owner options
-                val options = arrayOf("Mark as Completed", "Edit Details", "Change Team Banner", "Delete Project")
+                val options = arrayOf(
+                    "Open Team Chat",
+                    "Open on newtonslobby.com",
+                    "Change Team Banner",
+                    "Mark as Completed",
+                    "Delete Project"
+                )
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("Owner Controls")
                     .setItems(options) { _, which ->
                         when (which) {
-                            0 -> projectRepository.completeProject(project.projectId) { loadProjectDetails() }
+                            0 -> openWorkspaceChat(project)
+                            1 -> openTeamOnWebsite()
                             2 -> pickBannerLauncher.launch("image/*")
-                            else -> Toast.makeText(this, "Coming soon", Toast.LENGTH_SHORT).show()
+                            3 -> projectRepository.completeProject(project.projectId) { loadProjectDetails() }
+                            4 -> confirmDeleteProject(project)
                         }
                     }
                     .show()
             }
         } else if (isMember) {
             binding.btnMainAction.text = "Open Workspace Chat"
-            binding.btnMainAction.setOnClickListener {
-                val intent = Intent(this, ChatActivity::class.java).apply {
-                    putExtra("chatId", project.projectId)
-                    putExtra("chatName", project.displayTitle)
-                    putExtra("isGroup", true)
-                    putExtra("isProjectSync", true)
-                }
-                startActivity(intent)
-            }
+            binding.btnMainAction.setOnClickListener { openWorkspaceChat(project) }
         } else if (project.members.size >= project.effectiveMaxMembers) {
             binding.btnMainAction.text = "Team Full"
             binding.btnMainAction.isEnabled = false
         } else {
-            binding.btnMainAction.text = "Request to Join Team"
+            binding.btnMainAction.text = "Join Team"
             binding.btnMainAction.setOnClickListener {
+                binding.btnMainAction.isEnabled = false
                 projectRepository.joinProject(project.projectId) { success ->
+                    if (isFinishing || isDestroyed) return@joinProject
                     if (success) {
                         Toast.makeText(this, "Joined successfully!", Toast.LENGTH_SHORT).show()
                         loadProjectDetails()
+                    } else {
+                        binding.btnMainAction.isEnabled = true
+                        Toast.makeText(this, R.string.shared_teams_join_failed, Toast.LENGTH_LONG).show()
                     }
                 }
             }
         }
+    }
+
+    private fun confirmDeleteProject(target: Project) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.project_delete_title)
+            .setMessage(R.string.project_delete_message)
+            .setPositiveButton(R.string.project_delete_confirm) { _, _ ->
+                projectRepository.deleteProject(target.projectId) { deleted ->
+                    if (isFinishing || isDestroyed) return@deleteProject
+                    if (deleted) {
+                        Toast.makeText(this, R.string.project_deleted, Toast.LENGTH_SHORT).show()
+                        finish()
+                    } else {
+                        Toast.makeText(this, R.string.project_delete_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 }

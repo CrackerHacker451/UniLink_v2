@@ -35,6 +35,12 @@ class FindTeamActivity : AppCompatActivity() {
         binding = ActivityFindTeamBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
@@ -161,7 +167,7 @@ class FindTeamActivity : AppCompatActivity() {
             val matchesCategory = selectedCategory?.let { category ->
                 tags.any { it.contains(category, ignoreCase = true) }
             } ?: true
-            val searchTerms = listOfNotNull(project.title, project.description, project.hackathonName, project.lookingFor) +
+            val searchTerms = listOfNotNull(project.displayTitle, project.title, project.description, project.hackathonName, project.lookingFor, project.ownerName) +
                 project.effectiveSkills + tags
             matchesCategory && searchTerms.any { it.contains(query, ignoreCase = true) }
         }

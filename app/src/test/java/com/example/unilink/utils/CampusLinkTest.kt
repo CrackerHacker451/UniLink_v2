@@ -18,4 +18,15 @@ class CampusLinkTest {
             assertNull(CampusLink.parse(it))
         }
     }
+    @Test fun canonicalWebUrls() {
+        assertEquals("https://newtonslobby.com/", CampusLink.homeWebUrl())
+        assertEquals("https://newtonslobby.com/#teams", CampusLink.teamsWebUrl())
+        assertEquals("https://newtonslobby.com/#chat", CampusLink.chatWebUrl())
+        assertEquals("https://newtonslobby.com/#teams", CampusLink.webUrlForRoute("teams"))
+        assertEquals("https://newtonslobby.com/#chat", CampusLink.webUrlForRoute("messages"))
+        assertEquals("https://newtonslobby.com/", CampusLink.webUrlForRoute("clubs"))
+        assertNull(CampusLink.webUrlForRoute("live/abc"))
+        assertNull(CampusLink.webUrlForRoute("chat/abc"))
+        assertNull(CampusLink.webUrlForRoute("admin"))
+    }
 }

@@ -432,6 +432,40 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.published == true && request.query.limit <= 150;
     }
 
+    // Website live campus lobby channels (Newton's Lobby companion app).
+    // Parent /lobby_channels/{channelId} documents remain closed (default deny).
+    match /lobby_channels/{channelId}/messages/{messageId} {
+      function isAllowedLobbyChannel(id) {
+        return id in ['general', 'hackathons', 'coding-help', 'team-finder'];
+      }
+
+      function isValidLobbyMessage(msgId) {
+        let d = request.resource.data;
+        let required = ['messageId', 'senderId', 'senderName', 'messageText', 'timestamp'];
+        let allowed = ['messageId', 'senderId', 'senderName', 'messageText',
+                       'replyToId', 'replyToText', 'timestamp', 'clientTs'];
+        return hasRequiredFields(required) &&
+          d.keys().hasOnly(allowed) &&
+          d.messageId is string && d.messageId == msgId &&
+          d.senderId is string && d.senderId == request.auth.uid &&
+          isValidString('senderName', 1, 80) &&
+          isValidString('messageText', 1, 4500) &&
+          (!('replyToId' in d) || d.replyToId == null || isValidString('replyToId', 1, 128)) &&
+          isValidOptionalString('replyToText', 200) &&
+          d.timestamp == request.time &&
+          (!('clientTs' in d) || (d.clientTs is int && d.clientTs >= 0));
+      }
+
+      allow get: if isSignedIn() && isAllowedLobbyChannel(channelId);
+      allow list: if isSignedIn() && isAllowedLobbyChannel(channelId) &&
+        request.query.limit <= 100;
+      allow create: if isSignedIn() && isAllowedLobbyChannel(channelId) &&
+        isValidLobbyMessage(messageId);
+      allow update: if false;
+      allow delete: if isSignedIn() && isAllowedLobbyChannel(channelId) &&
+        (resource.data.get('senderId', '') == request.auth.uid || isAdmin());
+    }
+
     // Web Compatibility Teams (Newton's Lobby)
     match /hl_teams/{teamId} {
       allow read, create, update, delete: if isAuthenticated();

@@ -157,6 +157,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.rlPrivacy.setOnClickListener {
             showPrivacyPolicyDialog()
         }
+
+        binding.rlOpenWebsite.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.example.unilink.utils.CampusLink.homeWebUrl())))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        binding.rlCopyWebsiteLink.setOnClickListener {
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Newton's Lobby", com.example.unilink.utils.CampusLink.homeWebUrl()))
+            Toast.makeText(this, R.string.web_companion_copied, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showPrivacyPolicyDialog() {

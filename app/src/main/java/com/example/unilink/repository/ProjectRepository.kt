@@ -170,7 +170,10 @@ class ProjectRepository {
 
     private fun readProject(snapshot: DocumentSnapshot): Project? {
         val project = runCatching { snapshot.toObject(Project::class.java) }.getOrNull() ?: return null
-        if (project.title.isNullOrBlank()) return null
+        val hasTitle = !project.title.isNullOrBlank() ||
+            !project.storedDisplayTitle.isNullOrBlank() ||
+            !project.webName.isNullOrBlank()
+        if (!hasTitle) return null
         return project.apply { projectId = snapshot.id }
     }
 
@@ -181,7 +184,7 @@ class ProjectRepository {
             val project = readProject(transaction.get(target)) ?: return@runTransaction false
             if (project.status.equals("Completed", ignoreCase = true)) return@runTransaction false
             if (uid in project.members) return@runTransaction true
-            if ((project.rawMembers as List<*>).size >= project.maxTeamSize) return@runTransaction false
+            if (project.members.size >= project.effectiveMaxMembers) return@runTransaction false
             transaction.update(target, "members", FieldValue.arrayUnion(uid))
             true
         }.addOnSuccessListener { onComplete(it) }
@@ -198,6 +201,13 @@ class ProjectRepository {
 
     fun completeProject(projectId: String, onComplete: (Boolean) -> Unit) {
         projects.document(projectId).update(mapOf("status" to "Completed", "progress" to 100))
+            .addOnSuccessListener { onComplete(true) }
+            .addOnFailureListener { onComplete(false) }
+    }
+
+    fun deleteProject(projectId: String, onComplete: (Boolean) -> Unit) {
+        if (auth.currentUser == null) return onComplete(false)
+        projects.document(projectId).delete()
             .addOnSuccessListener { onComplete(true) }
             .addOnFailureListener { onComplete(false) }
     }
