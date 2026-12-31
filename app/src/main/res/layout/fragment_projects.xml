@@ -156,6 +156,7 @@
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
+                        android:layout_marginEnd="8dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="⚡ Squads"
@@ -165,6 +166,22 @@
                         android:textStyle="bold"
                         app:cornerRadius="16dp"
                         app:strokeColor="?attr/borderStrokeColor"
+                        app:strokeWidth="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnWebHub"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="🌐 Web Hub"
+                        android:textAllCaps="false"
+                        android:textColor="?attr/accentColor"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="16dp"
+                        app:strokeColor="?attr/accentColor"
                         app:strokeWidth="1dp" />
                 </LinearLayout>
             </HorizontalScrollView>

@@ -40,9 +40,28 @@ object CampusLink {
         return route
     }
 
+    const val WEB_BASE_URL = "https://newtonslobby.com/"
+
+    fun homeWebUrl(): String = WEB_BASE_URL
+
+    fun teamsWebUrl(): String = "${WEB_BASE_URL}#teams"
+
+    fun chatWebUrl(): String = "${WEB_BASE_URL}#chat"
+
     fun teamWebUrl(id: String): String {
         require(teamId.matches(id))
-        return Uri.parse("https://newtonslobby.com/").buildUpon()
+        return Uri.parse(WEB_BASE_URL).buildUpon()
             .appendQueryParameter("team", id).fragment("teams").build().toString()
+    }
+
+    fun webUrlForRoute(raw: String?): String? {
+        val route = parse(raw) ?: return null
+        return when {
+            route == "teams" -> teamsWebUrl()
+            route == "messages" -> chatWebUrl()
+            route == "clubs" -> homeWebUrl()
+            route.startsWith("team/") -> teamWebUrl(route.removePrefix("team/"))
+            else -> null
+        }
     }
 }

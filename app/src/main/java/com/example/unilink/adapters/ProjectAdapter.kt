@@ -47,15 +47,23 @@ class ProjectAdapter(
         )
 
         // Website Source Badge
-        if (project.source == "newtonslobby") {
-            holder.binding.tvSourceBadge.visibility = View.VISIBLE
-        } else {
-            holder.binding.tvSourceBadge.visibility = View.GONE
+        when (project.source) {
+            "newtonslobby" -> {
+                holder.binding.tvSourceBadge.text = "🌐 Web"
+                holder.binding.tvSourceBadge.visibility = View.VISIBLE
+            }
+            "unilink_web_platform" -> {
+                holder.binding.tvSourceBadge.text = "🌐 Event"
+                holder.binding.tvSourceBadge.visibility = View.VISIBLE
+            }
+            else -> {
+                holder.binding.tvSourceBadge.visibility = View.GONE
+            }
         }
 
         // Show Skills
-        val skills = if (!project.skillsRequired.isNullOrEmpty()) project.skillsRequired!! else project.skills ?: emptyList()
-        if (!skills.isNullOrEmpty()) {
+        val skills = project.effectiveSkills
+        if (skills.isNotEmpty()) {
             holder.binding.tvProjectSkills.visibility = View.VISIBLE
             holder.binding.tvProjectSkills.text = "⚡ STACK: ${skills.joinToString(" • ")}"
         } else if (!project.tags.isNullOrEmpty()) {
@@ -131,15 +139,8 @@ class ProjectAdapter(
             onActionClick(project, if (isOwner) "manage" else "open")
         }
 
-        // Entrance animation
-        holder.itemView.alpha = 0f
-        holder.itemView.translationY = 40f
-        holder.itemView.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(350)
-            .setStartDelay((position % 6).toLong() * 40)
-            .start()
+        holder.itemView.alpha = 1f
+        holder.itemView.translationY = 0f
     }
 
     class ProjectDiffCallback : DiffUtil.ItemCallback<Project>() {

@@ -123,4 +123,21 @@
     <string name="project_image_unavailable">Photo unavailable. Check your connection and team access.</string>
     <string name="project_photo">Team photo</string>
     <string name="chat_read_failed">Could not sync read status.</string>
+    <string name="web_companion_title">Web Companion</string>
+    <string name="web_companion_open">Open newtonslobby.com</string>
+    <string name="web_companion_open_short">Web Hub</string>
+    <string name="web_companion_copy">Copy website link</string>
+    <string name="web_companion_copied">Website link copied</string>
+    <string name="web_companion_sync_note">Sign in with the same verified email or Google account on Android and newtonslobby.com to sync teams, clubs, and inbox updates.</string>
+    <string name="web_companion_teams_banner">Synced live with newtonslobby.com</string>
+    <string name="web_companion_open_team">Open on Web</string>
+    <string name="project_source_web">Synced from newtonslobby.com</string>
+    <string name="project_source_web_event">UniLink Web Platform</string>
+    <string name="project_share_cd">Share team link</string>
+    <string name="project_open_web_cd">Open team on website</string>
+    <string name="project_delete_title">Delete project?</string>
+    <string name="project_delete_message">This permanently removes the team listing for everyone.</string>
+    <string name="project_delete_confirm">Delete</string>
+    <string name="project_deleted">Project deleted</string>
+    <string name="project_delete_failed">Could not delete project. Check your connection and ownership.</string>
 </resources>

@@ -25,6 +25,7 @@ class ProjectsFragment : Fragment() {
 
     private var allProjects = listOf<Project>()
     private var filteredProjects = listOf<Project>()
+    private var showingMyTeams = false
     private var projectsListener: com.google.firebase.firestore.ListenerRegistration? = null
     private lateinit var projectAdapter: ProjectAdapter
 
@@ -52,9 +53,18 @@ class ProjectsFragment : Fragment() {
         binding.btnTeamFormation.setOnClickListener {
             startActivity(Intent(requireContext(), com.example.unilink.activities.TeamSquadsHubActivity::class.java))
         }
+        binding.btnWebHub.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.example.unilink.utils.CampusLink.teamsWebUrl())))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(requireContext(), com.example.unilink.R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
         binding.cardExploreHub.setOnClickListener {
+            showingMyTeams = false
             binding.etSearchProjects.setText("")
             binding.chipGroupCategories.check(binding.chipAll.id)
+            updateFilterButtons()
             applyFilters()
         }
         setupRecyclerView()
@@ -66,16 +76,20 @@ class ProjectsFragment : Fragment() {
         }
 
         binding.btnMyTeams.setOnClickListener {
-            val myUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: return@setOnClickListener
-            val myProjects = allProjects.filter { p -> p.ownerId == myUid || p.members.contains(myUid) }
-            projectAdapter.submitList(myProjects)
-            binding.tvEmptyState.visibility = if (myProjects.isEmpty()) View.VISIBLE else View.GONE
+            showingMyTeams = !showingMyTeams
+            updateFilterButtons()
+            applyFilters()
         }
 
         arguments?.getString("search_query")?.let { query ->
             binding.etSearchProjects.setText(query)
             applyFilters()
         }
+    }
+
+    private fun updateFilterButtons() {
+        if (_binding == null) return
+        binding.btnMyTeams.text = if (showingMyTeams) "👥 My Teams ✓" else "👥 My Teams"
     }
 
     private fun setupRecyclerView() {
@@ -106,6 +120,7 @@ class ProjectsFragment : Fragment() {
     private fun applyFilters() {
         if (_binding == null) return
 
+        val myUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
         val query = binding.etSearchProjects.text.toString().lowercase().trim()
         val selectedChipId = binding.chipGroupCategories.checkedChipId
 
@@ -118,19 +133,26 @@ class ProjectsFragment : Fragment() {
         }
 
         filteredProjects = allProjects.filter { project ->
-            val title = project.title?.lowercase() ?: ""
+            val matchesOwnerOrMember = !showingMyTeams || (myUid != null && (project.ownerId == myUid || project.members.contains(myUid)))
+            val title = project.displayTitle.lowercase()
             val description = project.description?.lowercase() ?: ""
             val skills = project.effectiveSkills
+            val tags = project.tags.orEmpty()
 
-            val matchesQuery = title.contains(query) ||
+            val matchesQuery = query.isEmpty() ||
+                              title.contains(query) ||
                               description.contains(query) ||
-                              skills.any { it.lowercase().contains(query) }
+                              project.hackathonName?.lowercase()?.contains(query) == true ||
+                              project.lookingFor?.lowercase()?.contains(query) == true ||
+                              project.ownerName?.lowercase()?.contains(query) == true ||
+                              skills.any { it.lowercase().contains(query) } ||
+                              tags.any { it.lowercase().contains(query) }
 
             val matchesCategory = if (category.isEmpty()) true
-                                 else project.tags?.any { it.lowercase().contains(category) } == true ||
+                                 else tags.any { it.lowercase().contains(category) } ||
                                       title.contains(category)
 
-            matchesQuery && matchesCategory
+            matchesOwnerOrMember && matchesQuery && matchesCategory
         }
 
         updateAdapter()
@@ -198,22 +220,39 @@ class ProjectsFragment : Fragment() {
     private fun showManageProjectDialog(project: Project) {
         val currentContext = context ?: return
         if (!isAdded) return
+        val options = arrayOf(
+            "Open Project Details",
+            "Open on newtonslobby.com",
+            "Mark Completed",
+            "🚀 Boost (50 Coins)"
+        )
         AlertDialog.Builder(currentContext)
             .setTitle(project.displayTitle)
-            .setMessage("Project Management Console")
-            .setPositiveButton("Mark Completed") { _, _ ->
-                projectRepository.completeProject(project.projectId) { success ->
-                    if (success && isAdded) {
-                        Toast.makeText(requireContext(), "Project completed!", Toast.LENGTH_LONG).show()
-                        LiveFeedRepository().publishPulse("🎓 ${project.ownerName}'s team just completed their project: ${project.title}!")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startActivity(Intent(currentContext, com.example.unilink.activities.ProjectDetailsActivity::class.java).apply {
+                        putExtra("projectId", project.projectId)
+                    })
+                    1 -> {
+                        val url = runCatching { com.example.unilink.utils.CampusLink.teamWebUrl(project.projectId) }
+                            .getOrDefault(com.example.unilink.utils.CampusLink.teamsWebUrl())
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            Toast.makeText(requireContext(), com.example.unilink.R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+                        }
                     }
-                }
-            }
-            .setNeutralButton("🚀 Boost (50 Coins)") { _, _ ->
-                projectRepository.boostProject(project.projectId) { success ->
-                    if (!isAdded) return@boostProject
-                    if (success) Toast.makeText(requireContext(), "Project Boosted to Top!", Toast.LENGTH_SHORT).show()
-                    else Toast.makeText(requireContext(), "Failed to boost. Check UniCoins.", Toast.LENGTH_SHORT).show()
+                    2 -> projectRepository.completeProject(project.projectId) { success ->
+                        if (success && isAdded) {
+                            Toast.makeText(requireContext(), "Project completed!", Toast.LENGTH_LONG).show()
+                            LiveFeedRepository().publishPulse("🎓 ${project.ownerName}'s team just completed their project: ${project.displayTitle}!")
+                        }
+                    }
+                    3 -> projectRepository.boostProject(project.projectId) { success ->
+                        if (!isAdded) return@boostProject
+                        if (success) Toast.makeText(requireContext(), "Project Boosted to Top!", Toast.LENGTH_SHORT).show()
+                        else Toast.makeText(requireContext(), "Failed to boost. Check UniCoins.", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)

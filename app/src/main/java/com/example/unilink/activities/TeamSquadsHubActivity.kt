@@ -42,8 +42,17 @@ class TeamSquadsHubActivity : AppCompatActivity() {
         binding.btnCreateTeamSmall.setOnClickListener {
             startActivity(Intent(this, CreateTeamActivity::class.java))
         }
+        binding.btnOpenTeamsWeb.setOnClickListener { openTeamsOnWebsite() }
 
         setupRecyclerView()
+    }
+
+    private fun openTeamsOnWebsite() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(com.example.unilink.utils.CampusLink.teamsWebUrl())))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun setupRecyclerView() {
@@ -75,24 +84,32 @@ class TeamSquadsHubActivity : AppCompatActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
+    private fun subscribeToTeams() {
+        teamListener?.remove()
         binding.teamEmptyState.setText(R.string.shared_teams_loading)
         binding.teamEmptyState.visibility = View.VISIBLE
+        binding.teamEmptyState.setOnClickListener(null)
         projectAdapter.submitList(emptyList())
         teamListener = projectRepository.getAllProjects(
             onError = {
                 projectAdapter.submitList(emptyList())
-                binding.teamEmptyState.text = getString(R.string.shared_teams_unavailable)
+                binding.teamEmptyState.text = "${getString(R.string.shared_teams_unavailable)} Tap to retry."
                 binding.teamEmptyState.visibility = View.VISIBLE
+                binding.teamEmptyState.setOnClickListener { subscribeToTeams() }
             },
             onResult = { projects ->
                 val openTeams = projects.filterNot { it.status.equals("Completed", ignoreCase = true) }
                 projectAdapter.submitList(openTeams)
                 binding.teamEmptyState.text = getString(R.string.shared_teams_empty)
                 binding.teamEmptyState.visibility = if (openTeams.isEmpty()) View.VISIBLE else View.GONE
+                binding.teamEmptyState.setOnClickListener(null)
             }
         )
+    }
+
+    override fun onStart() {
+        super.onStart()
+        subscribeToTeams()
     }
 
     override fun onStop() {
@@ -103,11 +120,7 @@ class TeamSquadsHubActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(R.string.shared_teams_open_website).setOnMenuItemClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://newtonslobby.com/#teams")))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
-            }
+            openTeamsOnWebsite()
             true
         }
         return true
