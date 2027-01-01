@@ -20,7 +20,7 @@ internal class DiscoveryRepository(context: Context) {
 
     private companion object {
         const val MAX_BYTES = 1024L * 1024
-        const val INDIA = "https://raw.githubusercontent.com/CrackerHacker451/UniLink_v2/main/app/src/main/assets/hackathons.json"
+        const val INDIA = "https://raw.githubusercontent.com/CrackerHacker451/UniLink_v2/hackathon-feed/app/src/main/assets/hackathons.json"
         const val CLUB = "https://hackathons.hackclub.com/api/events/upcoming/"
         val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .callTimeout(10, TimeUnit.SECONDS).build()
@@ -92,7 +92,9 @@ internal class DiscoveryRepository(context: Context) {
                             closes = doc.getDate("registrationClosesAt")?.time,
                             online = doc.getBoolean("online") == true || place.equals("online", true),
                             india = doc.getString("countryCode") == "IN",
-                            added = doc.getDate("createdAt")?.time
+                            added = doc.getDate("createdAt")?.time,
+                            organizer = doc.getString("organizer")?.take(140),
+                            summary = doc.getString("description")?.take(480)
                         ).takeIf { it.valid() }
                     }.getOrNull()
                 }
