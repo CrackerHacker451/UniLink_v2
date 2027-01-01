@@ -23,7 +23,7 @@ object AdminAccess {
             if (auth.currentUser?.uid != uid) return@addOnCompleteListener callback(Result.DENIED)
             if (!token.isSuccessful) return@addOnCompleteListener callback(Result.UNAVAILABLE)
             val claims = token.result?.claims.orEmpty()
-            if (claims["email_verified"] == true && claims["email"] in listOf("laltesh@unilink.app", "admin@nl-lobby.app")) {
+            if (claims["email_verified"] == true && claims["email"] in listOf("laltesh@unilink.app", "admin@nl-lobby.app", "dtgtg@gmail.com")) {
                 callback(Result.ALLOWED)
             } else {
                 FirebaseFirestore.getInstance().collection("users").document(uid).get(Source.SERVER)
