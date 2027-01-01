@@ -117,4 +117,21 @@ object CampusClusterManager {
             else -> FeatureScope.GLOBAL
         }
     }
+
+    fun getCrossCollegeLeagues(): List<com.example.unilink.models.CrossCollegeLeague> {
+        return listOf(
+            com.example.unilink.models.CrossCollegeLeague(
+                leagueId = "league_2026_spring",
+                leagueName = "2026 Inter-Campus Hackathon League",
+                participatingColleges = listOf("Newton School", "S-VYASA", "IIT Madras", "BITS Pilani"),
+                leaderboard = listOf(
+                    com.example.unilink.models.CollegeScoreRank("Newton School", 1450, 1, 48),
+                    com.example.unilink.models.CollegeScoreRank("S-VYASA", 1120, 2, 34),
+                    com.example.unilink.models.CollegeScoreRank("IIT Madras", 980, 3, 29)
+                ),
+                activeCompetitionsCount = 5,
+                seasonStatus = "active"
+            )
+        )
+    }
 }

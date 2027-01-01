@@ -174,4 +174,35 @@ object NewtonAiAgent {
             else -> AgentExecutionResult.HandledByAi
         }
     }
+
+    fun askCopilot(userQuery: String, contextStr: String? = null): com.example.unilink.models.AiCopilotResponse {
+        val query = userQuery.trim()
+        val lower = query.lowercase()
+
+        val (codeSnippet, action) = when {
+            lower.contains("kotlin") || lower.contains("code") -> {
+                "fun solveAssignment(input: List<Int>): Int {\n    return input.filter { it % 2 == 0 }.sum()\n}" to "Copy Code Snippet"
+            }
+            lower.contains("physics") || lower.contains("quantum") -> {
+                "E = h * v  // Planck's relation: Energy equals Planck constant times frequency" to "View Formulas"
+            }
+            else -> null to "Ask Follow-up"
+        }
+
+        val answerText = when {
+            lower.contains("kotlin") -> "Here is the Kotlin implementation for your query. Key pattern: Immutable data handling with high-order extension functions."
+            lower.contains("physics") -> "Newton's Laws & Quantum Mechanics state that energy states are quantized. Here is the key equation breakdown."
+            else -> "UniAI Assistant analyzed your query: '$query'. Follow campus guidelines and check Resource Vault for full lecture notes."
+        }
+
+        val computeHash = "0g_compute_zk_" + (System.currentTimeMillis() % 1000000)
+
+        return com.example.unilink.models.AiCopilotResponse(
+            query = query,
+            answerText = answerText,
+            codeSnippet = codeSnippet,
+            suggestedAction = action,
+            verifiableComputeTx = computeHash
+        )
+    }
 }

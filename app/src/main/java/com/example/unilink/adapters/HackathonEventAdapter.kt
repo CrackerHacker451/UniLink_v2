@@ -10,13 +10,13 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.example.unilink.R
 import com.example.unilink.databinding.ItemCampusEventBinding
-import com.example.unilink.models.CampusEvent
-import com.example.unilink.models.CampusEventLogic
+import com.example.unilink.models.HackathonEvent
+import com.example.unilink.models.HackathonEventLogic
 
-class CampusEventAdapter(
-    private val onDossierClick: (CampusEvent) -> Unit,
-    private val onStartTeamClick: (CampusEvent) -> Unit
-) : ListAdapter<CampusEvent, CampusEventAdapter.EventViewHolder>(DiffCallback()) {
+class HackathonEventAdapter(
+    private val onDossierClick: (HackathonEvent) -> Unit,
+    private val onStartTeamClick: (HackathonEvent) -> Unit
+) : ListAdapter<HackathonEvent, HackathonEventAdapter.EventViewHolder>(DiffCallback()) {
 
     class EventViewHolder(val binding: ItemCampusEventBinding) : RecyclerView.ViewHolder(binding.root)
 
@@ -36,7 +36,7 @@ class CampusEventAdapter(
         b.tvEventOrganizer.text = event.organizer.ifBlank { event.headline }
         b.tvEventSummary.text = event.description.ifBlank { event.headline }
 
-        val days = CampusEventLogic.daysUntilDeadline(event.deadline, System.currentTimeMillis())
+        val days = HackathonEventLogic.daysUntilDeadline(event.deadline, System.currentTimeMillis())
         if (days != null) {
             b.tvEventCountdown.visibility = View.VISIBLE
             b.tvEventCountdown.text = if (days <= 0) {
@@ -74,12 +74,12 @@ class CampusEventAdapter(
         holder.itemView.setOnClickListener { onDossierClick(event) }
     }
 
-    private class DiffCallback : DiffUtil.ItemCallback<CampusEvent>() {
-        override fun areItemsTheSame(oldItem: CampusEvent, newItem: CampusEvent): Boolean =
+    private class DiffCallback : DiffUtil.ItemCallback<HackathonEvent>() {
+        override fun areItemsTheSame(oldItem: HackathonEvent, newItem: HackathonEvent): Boolean =
             oldItem.id.ifBlank { oldItem.title } == newItem.id.ifBlank { newItem.title } &&
                 oldItem.isLive == newItem.isLive
 
-        override fun areContentsTheSame(oldItem: CampusEvent, newItem: CampusEvent): Boolean =
+        override fun areContentsTheSame(oldItem: HackathonEvent, newItem: HackathonEvent): Boolean =
             oldItem == newItem
     }
 }

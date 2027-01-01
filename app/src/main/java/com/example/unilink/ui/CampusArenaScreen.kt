@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -137,13 +139,13 @@ fun CampusArenaScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Campus Arena ⚡",
+                            text = "Campus Battle Arena ⚔️",
                             color = Color.White,
-                            fontSize = 22.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "LIVE BROADCASTS • DARES & SWAPS",
+                            text = "INTERACTIVE MAP • 1v1 DUELS • ZONE DROPS",
                             color = AppCyanAccent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -178,7 +180,7 @@ fun CampusArenaScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "ARENA LIVE",
+                                text = "MAP LIVE",
                                 color = Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -198,6 +200,17 @@ fun CampusArenaScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(bottom = 120.dp, top = 8.dp)
             ) {
+                // Interactive Campus Battle Map Header
+                item {
+                    CampusBattleMapView(
+                        onOpenRandomMatch = onOpenRandomMatch,
+                        onOpenCampusRadar = onOpenCampusRadar,
+                        onOpenDareDrop = onOpenDareDrop,
+                        onOpenBarterBlock = onOpenBarterBlock,
+                        onOpenAudioRoom = onOpenAudioRoom
+                    )
+                }
+
                 // Arena Quick Shortcuts Grid
                 item {
                     Row(
@@ -213,9 +226,9 @@ fun CampusArenaScreen(
                             border = androidx.compose.foundation.BorderStroke(1.2.dp, AppPinkAccent)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text("⚡ SpeedLink", color = AppPinkAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("⚔️ 1v1 Skill Duel", color = AppPinkAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text("Instant 1080p Peer", color = Color.White.copy(0.8f), fontSize = 11.sp)
+                                Text("Battle for UniCoins", color = Color.White.copy(0.8f), fontSize = 11.sp)
                             }
                         }
 
@@ -228,9 +241,9 @@ fun CampusArenaScreen(
                             border = androidx.compose.foundation.BorderStroke(1.2.dp, AppCyanAccent)
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text("📡 Campus Radar", color = AppCyanAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Text("📡 Discovery Radar", color = AppCyanAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text("Scan Active Radius", color = Color.White.copy(0.8f), fontSize = 11.sp)
+                                Text("Scan Nearby Builders", color = Color.White.copy(0.8f), fontSize = 11.sp)
                             }
                         }
                     }
@@ -385,10 +398,232 @@ fun CampusArenaScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPollDialog = false }) {
-                    Text("Close", color = Color.White.copy(0.7f))
+                    Text("Cancel", color = Color.White.copy(0.7f))
                 }
             }
         )
+    }
+}
+
+@Composable
+fun CampusBattleMapView(
+    onOpenRandomMatch: () -> Unit,
+    onOpenCampusRadar: () -> Unit,
+    onOpenDareDrop: () -> Unit,
+    onOpenBarterBlock: () -> Unit,
+    onOpenAudioRoom: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "RadarPulse")
+    val pulseProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "Pulse"
+    )
+
+    AuraGlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(240.dp)
+            .border(1.2.dp, AppCyanAccent, RoundedCornerShape(20.dp))
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Cybernetic Grid Background Canvas
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val gridStep = 40.dp.toPx()
+
+                var x = 0f
+                while (x < w) {
+                    drawLine(
+                        color = AppCyanAccent.copy(alpha = 0.12f),
+                        start = Offset(x, 0f),
+                        end = Offset(x, h),
+                        strokeWidth = 1f
+                    )
+                    x += gridStep
+                }
+
+                var y = 0f
+                while (y < h) {
+                    drawLine(
+                        color = AppCyanAccent.copy(alpha = 0.12f),
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1f
+                    )
+                    y += gridStep
+                }
+
+                val centerX = w * 0.5f
+                val centerY = h * 0.5f
+                val maxR = minOf(w, h) * 0.45f
+
+                drawCircle(
+                    color = AppCyanAccent.copy(alpha = 0.15f),
+                    radius = maxR * 0.33f,
+                    center = Offset(centerX, centerY),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f)
+                )
+                drawCircle(
+                    color = AppCyanAccent.copy(alpha = 0.15f),
+                    radius = maxR * 0.66f,
+                    center = Offset(centerX, centerY),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f)
+                )
+                drawCircle(
+                    color = AppCyanAccent.copy(alpha = 0.2f),
+                    radius = maxR,
+                    center = Offset(centerX, centerY),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f)
+                )
+
+                val rippleR = maxR * pulseProgress
+                val alpha = (1f - pulseProgress).coerceIn(0f, 1f) * 0.5f
+                drawCircle(
+                    color = AppCyanAccent.copy(alpha = alpha),
+                    radius = rippleR,
+                    center = Offset(centerX, centerY),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2f)
+                )
+            }
+
+            // Top HUD Overlay
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0x990F172A),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AppCyanAccent)
+                ) {
+                    Text(
+                        text = "🗺️ CAMPUS BATTLE MAP • SECTOR 7",
+                        color = AppCyanAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0x990F172A),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, AppGoldAccent)
+                ) {
+                    Text(
+                        text = "⚔️ 12 DUELS ACTIVE",
+                        color = AppGoldAccent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Interactive Zone Pins Overlay
+            // Node 1: ⚔️ Skill Battle (Center)
+            BattleZonePin(
+                modifier = Modifier.align(Alignment.Center),
+                iconText = "⚔️",
+                labelText = "Skill Battle",
+                color = AppPinkAccent,
+                onClick = onOpenRandomMatch
+            )
+
+            // Node 2: 📡 Discovery Radar (Top-Left)
+            BattleZonePin(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 24.dp, top = 48.dp),
+                iconText = "📡",
+                labelText = "Radar",
+                color = AppCyanAccent,
+                onClick = onOpenCampusRadar
+            )
+
+            // Node 3: 🎯 DareDrop XP (Top-Right)
+            BattleZonePin(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 24.dp, top = 48.dp),
+                iconText = "🎯",
+                labelText = "DareDrop",
+                color = AppGoldAccent,
+                onClick = onOpenDareDrop
+            )
+
+            // Node 4: 🔄 Barter Market (Bottom-Left)
+            BattleZonePin(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 28.dp, bottom = 14.dp),
+                iconText = "🔄",
+                labelText = "Barter",
+                color = Color(0xFF10B981),
+                onClick = onOpenBarterBlock
+            )
+
+            // Node 5: 🎙️ Audio Stage (Bottom-Right)
+            BattleZonePin(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 28.dp, bottom = 14.dp),
+                iconText = "🎙️",
+                labelText = "11:59 Mic",
+                color = Color(0xFFA855F7),
+                onClick = onOpenAudioRoom
+            )
+        }
+    }
+}
+
+@Composable
+fun BattleZonePin(
+    modifier: Modifier = Modifier,
+    iconText: String,
+    labelText: String,
+    color: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = color.copy(alpha = 0.25f),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, color),
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(iconText, fontSize = 16.sp)
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xCC0F172A)
+        ) {
+            Text(
+                text = labelText,
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
     }
 }
 

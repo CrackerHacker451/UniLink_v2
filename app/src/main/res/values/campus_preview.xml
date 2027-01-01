@@ -3,4 +3,27 @@
     <string name="close_preview">Back to sign-in</string>
     <string name="enter_login_name">Enter your username or email</string>
     <string name="enter_login_password">Enter your password</string>
+
+    <!-- Offline Preview Screen Strings -->
+    <string name="preview_tag">OFFLINE PREVIEW   /   SAMPLE DATA</string>
+    <string name="preview_around_campus">Around campus</string>
+    <string name="preview_desc">Try joining a club or saving an event. Closing this tour resets your choices.</string>
+
+    <string name="preview_category_clubs">CLUBS</string>
+    <string name="preview_club_title">Robotics Club</string>
+    <string name="preview_club_detail">Build a rain gauge with the makers team. Beginners welcome.</string>
+    <string name="preview_club_action_join">Join club</string>
+    <string name="preview_club_action_joined">Joined · Leave club</string>
+
+    <string name="preview_category_events">EVENTS</string>
+    <string name="preview_event_title">Prototype night</string>
+    <string name="preview_event_detail">Friday · 5 pm · Maker Lab\nBring a project for a live demo.</string>
+    <string name="preview_event_action_save">Save event</string>
+    <string name="preview_event_action_saved">Saved · Remove event</string>
+
+    <string name="preview_category_study">STUDY GROUPS</string>
+    <string name="preview_study_title">Physics revision</string>
+    <string name="preview_study_detail">Library · Room 2\nPractice motion and forces with classmates.</string>
+    <string name="preview_study_action_join">Join group</string>
+    <string name="preview_study_action_joined">Joined · Leave group</string>
 </resources>

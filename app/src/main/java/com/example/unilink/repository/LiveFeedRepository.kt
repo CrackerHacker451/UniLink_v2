@@ -161,4 +161,50 @@ class LiveFeedRepository {
         )
         db.collection("posts").document(pulseId).set(pulseData)
     }
+
+    fun publishAnnouncement(announcement: com.example.unilink.models.CampusAnnouncement, onComplete: (Boolean) -> Unit) {
+        val uid = auth.currentUser?.uid ?: return onComplete(false)
+        val id = announcement.announcementId.ifEmpty { db.collection("announcements").document().id }
+        announcement.announcementId = id
+
+        db.collection("announcements").document(id).set(announcement)
+            .addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    publishPulse("📢 ANNOUNCEMENT: ${announcement.title}")
+                    NotificationRepository().sendNotification(
+                        receiverUid = uid,
+                        type = "announcement",
+                        title = "📢 ${announcement.title}",
+                        message = announcement.content
+                    )
+                }
+                onComplete(task.isSuccessful)
+            }
+    }
+
+    fun observeAnnouncements(onResult: (List<com.example.unilink.models.CampusAnnouncement>) -> Unit): com.google.firebase.firestore.ListenerRegistration {
+        return db.collection("announcements")
+            .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(10)
+            .addSnapshotListener { snapshot, _ ->
+                val list = snapshot?.documents?.mapNotNull { doc ->
+                    try { doc.toObject(com.example.unilink.models.CampusAnnouncement::class.java) } catch (_: Exception) { null }
+                } ?: emptyList()
+
+                if (list.isNotEmpty()) {
+                    onResult(list)
+                } else {
+                    onResult(listOf(
+                        com.example.unilink.models.CampusAnnouncement(
+                            announcementId = "sample_ann_1",
+                            title = "🏆 HackNIT 2026 Submissions Now Open!",
+                            content = "Submit your team demo & GitHub links before Sunday 11:59 PM.",
+                            authorName = "Hackathon Organizing Team",
+                            category = "hackathon",
+                            isUrgent = true
+                        )
+                    ))
+                }
+            }
+    }
 }

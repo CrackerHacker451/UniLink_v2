@@ -974,5 +974,34 @@ service cloud.firestore {
       allow read: if isAuthenticated() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
       allow create: if isAuthenticated() && (request.resource.data.senderId == request.auth.uid || isAdmin());
     }
+
+    // Additive Module Upgrades
+    match /lobbies/{campusId}/{lobbyId} {
+      allow read, write: if isAuthenticated();
+    }
+    match /presence/{campusId}/{uid} {
+      allow read, write: if isAuthenticated();
+    }
+    match /hiringBoard/{campusId}/{uid} {
+      allow read, write: if isAuthenticated();
+    }
+    match /hireRequests/{requestId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+    match /barterBlock/{campusId}/{postId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+    match /barterOffers/{postId}/{offerId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+    match /skillDuels/{campusId}/{duelId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+    match /campusPulse/{campusId}/{postId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+    match /stories/{campusId}/{storyId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
   }
 }

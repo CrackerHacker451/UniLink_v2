@@ -1,15 +1,15 @@
 package com.example.unilink.repository
 
 import android.content.Context
-import com.example.unilink.models.CampusEvent
-import com.example.unilink.models.CampusEventLogic
+import com.example.unilink.models.HackathonEvent
+import com.example.unilink.models.HackathonEventLogic
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import org.json.JSONArray
 
-data class CampusEventFeed(
-    val events: List<CampusEvent>,
+data class HackathonEventFeed(
+    val events: List<HackathonEvent>,
     val liveCount: Int,
     val syncError: Boolean = false
 )
@@ -19,16 +19,16 @@ data class CampusEventFeed(
  * live published `campusEvents` (bounded to 150 per firestore.rules) merged
  * ahead of the bundled `assets/hackathons_fallback.json` catalog.
  */
-class CampusEventRepository(private val context: Context) {
+class HackathonEventRepository(private val context: Context) {
 
     private val db = FirebaseFirestore.getInstance()
 
-    fun observeEvents(onUpdate: (CampusEventFeed) -> Unit): ListenerRegistration {
+    fun observeEvents(onUpdate: (HackathonEventFeed) -> Unit): ListenerRegistration {
         val fallback = loadFallback(context)
         val initialNow = System.currentTimeMillis()
         onUpdate(
-            CampusEventFeed(
-                events = CampusEventLogic.combine(emptyList(), fallback, initialNow),
+            HackathonEventFeed(
+                events = HackathonEventLogic.combine(emptyList(), fallback, initialNow),
                 liveCount = 0,
                 syncError = false
             )
@@ -41,8 +41,8 @@ class CampusEventRepository(private val context: Context) {
                 val nowMs = System.currentTimeMillis()
                 if (error != null || snapshot == null) {
                     onUpdate(
-                        CampusEventFeed(
-                            events = CampusEventLogic.combine(emptyList(), fallback, nowMs),
+                        HackathonEventFeed(
+                            events = HackathonEventLogic.combine(emptyList(), fallback, nowMs),
                             liveCount = 0,
                             syncError = true
                         )
@@ -50,9 +50,9 @@ class CampusEventRepository(private val context: Context) {
                     return@addSnapshotListener
                 }
                 val live = snapshot.documents.mapNotNull(::fromDocument)
-                val combined = CampusEventLogic.combine(live, fallback, nowMs)
+                val combined = HackathonEventLogic.combine(live, fallback, nowMs)
                 onUpdate(
-                    CampusEventFeed(
+                    HackathonEventFeed(
                         events = combined,
                         liveCount = combined.count { it.isLive },
                         syncError = false
@@ -61,12 +61,12 @@ class CampusEventRepository(private val context: Context) {
             }
     }
 
-    private fun fromDocument(doc: DocumentSnapshot): CampusEvent? {
+    private fun fromDocument(doc: DocumentSnapshot): HackathonEvent? {
         val title = doc.getString("title")?.trim().orEmpty()
         val rawUrl = doc.getString("url")?.trim().orEmpty()
-        val safeUrl = CampusEventLogic.safeEventUrl(rawUrl) ?: return null
+        val safeUrl = HackathonEventLogic.safeEventUrl(rawUrl) ?: return null
         if (title.isEmpty()) return null
-        return CampusEvent(
+        return HackathonEvent(
             id = doc.id,
             title = title,
             headline = doc.getString("headline")?.trim().orEmpty()
@@ -75,8 +75,8 @@ class CampusEventRepository(private val context: Context) {
             organizer = doc.getString("organizer")?.trim().orEmpty().ifEmpty { "Campus Organizer" },
             description = doc.getString("description")?.trim().orEmpty(),
             url = safeUrl,
-            region = CampusEventLogic.normalizeRegion(doc.getString("region")),
-            category = CampusEventLogic.normalizeCategory(doc.getString("category")),
+            region = HackathonEventLogic.normalizeRegion(doc.getString("region")),
+            category = HackathonEventLogic.normalizeCategory(doc.getString("category")),
             mode = doc.getString("format")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: doc.getString("mode")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: "Online / Hybrid",
@@ -92,9 +92,9 @@ class CampusEventRepository(private val context: Context) {
 
     companion object {
         @Volatile
-        private var cachedFallback: List<CampusEvent>? = null
+        private var cachedFallback: List<HackathonEvent>? = null
 
-        private fun loadFallback(context: Context): List<CampusEvent> {
+        private fun loadFallback(context: Context): List<HackathonEvent> {
             cachedFallback?.let { return it }
             return synchronized(this) {
                 cachedFallback?.let { return@synchronized it }
@@ -118,7 +118,7 @@ class CampusEventRepository(private val context: Context) {
                                 if (arr != null) for (j in 0 until arr.length()) add(arr.optString(j))
                             }
                             add(
-                                CampusEvent(
+                                HackathonEvent(
                                     id = obj.optString("id"),
                                     title = title,
                                     headline = obj.optString("headline"),

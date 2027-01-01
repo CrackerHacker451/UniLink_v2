@@ -1,5 +1,7 @@
 package com.example.unilink.utils
 
+import com.example.unilink.models.User
+import com.example.unilink.models.UserRole
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
@@ -7,6 +9,12 @@ import com.google.firebase.firestore.Source
 /** UI gate matching the deployed Firestore admin predicate. Rules remain authoritative. */
 object AdminAccess {
     enum class Result { ALLOWED, DENIED, UNAVAILABLE }
+
+    fun hasRolePermission(user: User?, requiredRole: UserRole): Boolean {
+        val currentRole = UserRole.fromUser(user)
+        return currentRole.level >= requiredRole.level
+    }
+
     fun check(callback: (Result) -> Unit) {
         val auth = FirebaseAuth.getInstance()
         val user = auth.currentUser ?: return callback(Result.DENIED)

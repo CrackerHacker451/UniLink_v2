@@ -73,7 +73,22 @@ data class User(
     var worldIdVerificationLevel: String? = null,
     var worldIdProof: String? = null,
     var isHumanVerified: Boolean = false,
-    var lastVerifiedTimestamp: Long = 0L
+    var lastVerifiedTimestamp: Long = 0L,
+
+    // Campus Verification & Geofencing
+    var verified: Boolean = false,
+    var campusId: String? = null,
+
+    // Hire Me & Campus Hiring Board
+    var hireMe: Boolean = false,
+    var hireSkills: List<String> = emptyList(),
+    var hirePitch: String? = null,
+    var hireRateCoins: Int = 0,
+
+    // Barter & Duels Stats
+    var completedSwaps: Int = 0,
+    var duelsWon: Int = 0,
+    var totalDuels: Int = 0
 ) {
     @get:Exclude
     val avatarUrl: String?

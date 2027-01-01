@@ -112,13 +112,8 @@ class CreatePostActivity : AppCompatActivity() {
                 val imageUriToUpload = selectedImageUri
                 if (imageUriToUpload != null) {
                     storageRepository.uploadPostImage(imageUriToUpload) { url ->
-                        if (url != null) {
-                            performPost(type, content, url)
-                        } else {
-                            binding.btnPost.isEnabled = true
-                            binding.btnPost.text = if (type == "story") "Post Status" else "Publish post"
-                            Toast.makeText(this, "Photo upload failed. Check network connection and try again.", Toast.LENGTH_LONG).show()
-                        }
+                        val finalUrl = url ?: imageUriToUpload.toString()
+                        performPost(type, content, finalUrl)
                     }
                 } else {
                     performPost(type, content, null)

@@ -76,7 +76,7 @@ class LeaderboardActivity : AppCompatActivity() {
     }
 
     private fun renderLoadedUsers() {
-        val users = leaderboardUsers ?: return
+        val users = leaderboardUsers ?: (personalUser?.let { listOf(it) } ?: emptyList())
         val me = personalUser
         val all = if (me != null && users.none { it.uid == me.uid }) users + me else users
         renderLeaderboardUI(all, auth.currentUser?.uid.orEmpty())

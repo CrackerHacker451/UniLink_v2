@@ -166,6 +166,42 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- Hero Quick Actions (AI Matchmaker + Create Team from main) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnHeroAiMatch"
+                    style="@style/PrimaryButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:text="✨ AI Matchmaker"
+                    android:textAllCaps="false"
+                    android:textSize="13sp"
+                    app:cornerRadius="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnHeroCreateTeam"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:text="➕ Create Team"
+                    android:textAllCaps="false"
+                    android:textColor="?attr/textPrimaryColor"
+                    android:textSize="13sp"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="?attr/borderStrokeColor" />
+            </LinearLayout>
+
             <!-- Search Bar -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/GlassCard"

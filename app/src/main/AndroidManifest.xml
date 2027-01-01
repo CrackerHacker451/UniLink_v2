@@ -87,6 +87,7 @@
         <activity android:name=".activities.ChatInfoActivity" />
         <activity android:name=".activities.FindTeamActivity" android:exported="false" />
         <activity android:name=".activities.CreateTeamActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".activities.SubmitProjectActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".activities.RandomMatchActivity" android:exported="false" />
         <activity
             android:name=".activities.VideoCallActivity"

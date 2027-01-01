@@ -12,28 +12,36 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.unilink.R
-import com.example.unilink.adapters.CampusEventAdapter
+import com.example.unilink.adapters.HackathonEventAdapter
 import com.example.unilink.databinding.ActivityHackathonsHubBinding
 import com.example.unilink.databinding.DialogCampusEventDossierBinding
-import com.example.unilink.models.CampusEvent
-import com.example.unilink.models.CampusEventLogic
-import com.example.unilink.repository.CampusEventRepository
+import com.example.unilink.models.HackathonEvent
+import com.example.unilink.models.HackathonEventLogic
+import com.example.unilink.repository.GeminiRepository
+import com.example.unilink.repository.HackathonEventRepository
+import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.CampusLink
+import com.example.unilink.utils.HapticUtils
 import com.example.unilink.utils.ThemeUtils
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class HackathonsHubActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHackathonsHubBinding
-    private lateinit var repository: CampusEventRepository
-    private lateinit var adapter: CampusEventAdapter
+    private lateinit var repository: HackathonEventRepository
+    private val userRepository = UserRepository()
+    private val auth = FirebaseAuth.getInstance()
+    private lateinit var adapter: HackathonEventAdapter
 
-    private var allEvents: List<CampusEvent> = emptyList()
+    private var allEvents: List<HackathonEvent> = emptyList()
     private var selectedRegion: String = "all"
     private var selectedMode: String = "all"
     private var selectedCategory: String = "all"
@@ -55,14 +63,80 @@ class HackathonsHubActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
-        repository = CampusEventRepository(this)
+        repository = HackathonEventRepository(this)
         setupList()
+        setupHeroButtons()
         setupSearchAndFilters()
         subscribeToEvents()
     }
 
+    private fun setupHeroButtons() {
+        binding.btnHeroAiMatch.setOnClickListener {
+            HapticUtils.playSelection(it)
+            runSmartAiMatch()
+        }
+
+        binding.btnHeroCreateTeam.setOnClickListener {
+            HapticUtils.playSelection(it)
+            startActivity(Intent(this, CreateTeamActivity::class.java))
+        }
+    }
+
+    private fun runSmartAiMatch() {
+        val uid = auth.currentUser?.uid ?: return
+        val dialogView = layoutInflater.inflate(R.layout.dialog_ai_teammate_matchmaker, null)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setView(dialogView).create()
+
+        val btnClose = dialogView.findViewById<android.widget.TextView>(R.id.btnCloseDialog)
+        val etSkill = dialogView.findViewById<android.widget.EditText>(R.id.etTargetSkill)
+        val btnRun = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnRunAiMatch)
+        val progress = dialogView.findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(R.id.matchProgress)
+        val resultsContainer = dialogView.findViewById<android.widget.LinearLayout>(R.id.llMatchResultsContainer)
+
+        val chipHackathon = dialogView.findViewById<Chip>(R.id.chipHackathon)
+        val chipStartup = dialogView.findViewById<Chip>(R.id.chipStartup)
+
+        btnClose?.setOnClickListener { dialog.dismiss() }
+
+        btnRun?.setOnClickListener { v ->
+            HapticUtils.playSelection(v)
+            val skillQuery = etSkill?.text?.toString()?.trim()?.ifEmpty { "Kotlin, AI/ML, UI/UX" } ?: "Kotlin, AI/ML, UI/UX"
+            val scope = if (chipHackathon?.isChecked == true) "Hackathon 🏆" else if (chipStartup?.isChecked == true) "Startup MVP 🚀" else "Group Assignment 📚"
+
+            progress?.visibility = View.VISIBLE
+            btnRun.isEnabled = false
+            btnRun.text = "Matching Skills..."
+
+            userRepository.getUserById(uid) { user ->
+                val mySkills = user?.skills?.joinToString() ?: "Kotlin, Android, AI"
+                val prompt = "Act as an AI Hackathon Matchmaker. Project Scope: $scope. Skill Needed: $skillQuery. User Skills: $mySkills. Recommend top 2 teammate profiles with match score % and key reasons."
+
+                lifecycleScope.launch {
+                    val response = GeminiRepository().getAiHint(prompt, true)
+                    if (isFinishing || isDestroyed) return@launch
+                    progress?.visibility = View.GONE
+                    btnRun.isEnabled = true
+                    btnRun.text = "Find Best Teammates ✨"
+
+                    resultsContainer?.visibility = View.VISIBLE
+                    resultsContainer?.removeAllViews()
+
+                    val resultTv = android.widget.TextView(this@HackathonsHubActivity).apply {
+                        text = response
+                        setTextColor(ThemeUtils.getTextPrimaryColor(this@HackathonsHubActivity))
+                        textSize = 13f
+                        setPadding(12, 12, 12, 12)
+                    }
+                    resultsContainer?.addView(resultTv)
+                }
+            }
+        }
+
+        dialog.show()
+    }
+
     private fun setupList() {
-        adapter = CampusEventAdapter(
+        adapter = HackathonEventAdapter(
             onDossierClick = { showDossierSheet(it) },
             onStartTeamClick = { startTeamForEvent(it) }
         )
@@ -163,12 +237,12 @@ class HackathonsHubActivity : AppCompatActivity() {
             binding.tvSyncStatus.setOnClickListener(
                 if (feed.syncError) View.OnClickListener { subscribeToEvents() } else null
             )
-            renderSpotlight(CampusEventLogic.pickSpotlight(allEvents))
+            renderSpotlight(HackathonEventLogic.pickSpotlight(allEvents))
             applyFilters()
         }
     }
 
-    private fun renderSpotlight(event: CampusEvent?) {
+    private fun renderSpotlight(event: HackathonEvent?) {
         if (event == null) {
             binding.cardSpotlight.visibility = View.GONE
             return
@@ -177,7 +251,7 @@ class HackathonsHubActivity : AppCompatActivity() {
         binding.tvSpotlightTitle.text = event.title
         binding.tvSpotlightSummary.text = event.description.ifBlank { event.headline }
         binding.tvSpotlightPrize.text = if (event.prizePool.isNotBlank()) "Prize: ${event.prizePool}" else event.organizer
-        val days = CampusEventLogic.daysUntilDeadline(event.deadline, System.currentTimeMillis())
+        val days = HackathonEventLogic.daysUntilDeadline(event.deadline, System.currentTimeMillis())
         binding.tvSpotlightCountdown.text = when {
             days == null -> ""
             days <= 0 -> getString(R.string.hackathons_ends_today)
@@ -189,7 +263,7 @@ class HackathonsHubActivity : AppCompatActivity() {
 
     private fun applyFilters() {
         val query = binding.etSearchHackathons.text?.toString().orEmpty()
-        val filtered = CampusEventLogic.filter(
+        val filtered = HackathonEventLogic.filter(
             events = allEvents,
             query = query,
             region = selectedRegion,
@@ -202,7 +276,7 @@ class HackathonsHubActivity : AppCompatActivity() {
         adapter.submitList(filtered)
     }
 
-    private fun showDossierSheet(event: CampusEvent) {
+    private fun showDossierSheet(event: HackathonEvent) {
         val dialog = BottomSheetDialog(this)
         val d = DialogCampusEventDossierBinding.inflate(layoutInflater)
         dialog.setContentView(d.root)
@@ -211,7 +285,7 @@ class HackathonsHubActivity : AppCompatActivity() {
         d.tvDossierMeta.text = listOf(event.region, event.category, event.mode)
             .filter { it.isNotBlank() }
             .joinToString(" • ") { it.uppercase(Locale.ROOT) }
-        val days = CampusEventLogic.daysUntilDeadline(event.deadline, System.currentTimeMillis())
+        val days = HackathonEventLogic.daysUntilDeadline(event.deadline, System.currentTimeMillis())
         d.tvDossierCountdown.text = when {
             days == null -> event.deadline
             days <= 0 -> getString(R.string.hackathons_ends_today)
@@ -252,7 +326,7 @@ class HackathonsHubActivity : AppCompatActivity() {
             startTeamForEvent(event)
         }
 
-        val safePortal = CampusEventLogic.safeEventUrl(event.url)
+        val safePortal = HackathonEventLogic.safeEventUrl(event.url)
         d.btnDossierPortal.setOnClickListener {
             if (safePortal == null) {
                 Toast.makeText(this, R.string.hackathons_portal_unavailable, Toast.LENGTH_SHORT).show()
@@ -273,7 +347,7 @@ class HackathonsHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun startTeamForEvent(event: CampusEvent) {
+    private fun startTeamForEvent(event: HackathonEvent) {
         val intent = Intent(this, CreateTeamActivity::class.java).apply {
             putExtra("hackathonName", event.title)
             if (event.techStack.isNotEmpty()) {

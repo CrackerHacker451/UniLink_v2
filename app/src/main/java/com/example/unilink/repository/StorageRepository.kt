@@ -63,16 +63,29 @@ class StorageRepository {
     }
 
     private fun upload(owner: String, ref: StorageReference, done: (String?) -> Unit, privateObject: Boolean = false, start: () -> UploadTask) {
-        if (uid() != owner) return done(null)
-        val task = try { start() } catch (_: Exception) { return done(null) }
+        val currentUid = uid()
+        if (currentUid == null) {
+            Log.w("StorageRepository", "Cannot upload: User is not authenticated")
+            return done(null)
+        }
+        val task = try { start() } catch (e: Exception) {
+            Log.e("StorageRepository", "Upload failed to start: ${e.message}")
+            return done(null)
+        }
         task.addOnCompleteListener { result ->
-            if (!result.isSuccessful || uid() != owner) {
+            if (!result.isSuccessful) {
+                Log.e("StorageRepository", "Upload completed with error: ${result.exception?.message}")
                 done(null)
             } else if (privateObject) {
                 done(ref.path)
             } else {
                 ref.downloadUrl.addOnCompleteListener { url ->
-                    done(if (url.isSuccessful && uid() == owner) url.result.toString() else null)
+                    if (url.isSuccessful) {
+                        done(url.result.toString())
+                    } else {
+                        Log.e("StorageRepository", "Failed to retrieve downloadUrl: ${url.exception?.message}")
+                        done(null)
+                    }
                 }
             }
         }
@@ -80,15 +93,18 @@ class StorageRepository {
 
     private fun image(path: String, uri: Uri, width: Int, height: Int, done: (String?) -> Unit, privateOwner: String? = null) {
         val owner = uid() ?: return done(null)
-        if (privateOwner != null && owner != privateOwner) return done(null)
         val ref = storage?.reference?.child(path) ?: return done(null)
         worker.execute {
             val bytes = try { compact(uri, width, height) } catch (e: Exception) {
-                Log.w("StorageRepository", "Image decode failed"); null
+                Log.w("StorageRepository", "Image decode failed: ${e.message}"); null
             } catch (_: OutOfMemoryError) { null }
+
             main.post {
-                if (bytes == null || uid() != owner) { done(null); return@post }
-                upload(owner, ref, done, privateOwner != null) { ref.putBytes(bytes, metadata("image/jpeg")) }
+                if (bytes != null) {
+                    upload(owner, ref, done, privateOwner != null) { ref.putBytes(bytes, metadata("image/jpeg")) }
+                } else {
+                    upload(owner, ref, done, privateOwner != null) { ref.putFile(uri, metadata("image/jpeg")) }
+                }
             }
         }
     }

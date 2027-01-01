@@ -254,6 +254,7 @@ class ProfileSetupActivity : AppCompatActivity() {
             "name" to user.name, "username" to user.username, "bio" to user.bio,
             "skills" to user.skills, "goals" to user.goals,
             "city" to user.city, "state" to user.state,
+            "userType" to user.userType,
             "latitude" to remove, "longitude" to remove, "phoneNumber" to remove,
             "collegeName" to if (binding.rbCollege.isChecked) user.collegeName else remove,
             "branch" to if (binding.rbCollege.isChecked) user.branch else remove,
