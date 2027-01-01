@@ -5,7 +5,9 @@ const EVENTS = Object.freeze([
   "app_open", "home_tab", "search_tab", "projects_tab", "messages_tab", "profile_open",
   "create_post_open", "ai_open", "project_detail_open", "create_team_open",
   "hackathons_open", "hackathon_filter", "hackathon_find_team", "hackathon_start_team",
-  "hackathon_link_open", "team_publish_success", "project_filter", "squads_open"
+  "hackathon_link_open", "team_publish_success", "project_filter", "squads_open",
+  "clubs_open", "leaderboard_open", "live_stage_open", "arena_open", "doubts_open",
+  "focus_open", "vault_open", "barter_open", "speedlink_open"
 ]);
 const MIN_GROUP = 5;
 const DAY_MS = 86_400_000;

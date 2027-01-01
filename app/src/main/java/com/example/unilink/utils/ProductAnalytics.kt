@@ -14,7 +14,10 @@ object ProductAnalytics {
         CREATE_TEAM_OPEN("create_team_open"), HACKATHONS_OPEN("hackathons_open"), HACKATHON_FILTER("hackathon_filter"),
         HACKATHON_FIND_TEAM("hackathon_find_team"), HACKATHON_START_TEAM("hackathon_start_team"),
         HACKATHON_LINK_OPEN("hackathon_link_open"), TEAM_PUBLISH_SUCCESS("team_publish_success"),
-        PROJECT_FILTER("project_filter"), SQUADS_OPEN("squads_open")
+        PROJECT_FILTER("project_filter"), SQUADS_OPEN("squads_open"),
+        CLUBS_OPEN("clubs_open"), LEADERBOARD_OPEN("leaderboard_open"), LIVE_STAGE_OPEN("live_stage_open"),
+        ARENA_OPEN("arena_open"), DOUBTS_OPEN("doubts_open"), FOCUS_OPEN("focus_open"),
+        VAULT_OPEN("vault_open"), BARTER_OPEN("barter_open"), SPEEDLINK_OPEN("speedlink_open")
     }
     data class Preference(val available: Boolean, val optedIn: Boolean, val preferenceOn: Boolean, val locallyPaused: Boolean)
     private var activeUid: String? = null

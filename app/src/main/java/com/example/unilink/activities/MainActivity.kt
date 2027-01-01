@@ -325,7 +325,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, CreatePostActivity::class.java))
             }
         }
-        binding.fabUniAI.setOnClickListener { ProductAnalytics.record(Event.AI_OPEN); showAiAssistant() }
+        binding.fabUniAI.setOnClickListener { showAiAssistant() }
     }
 
     private fun updateOnlineStatus(online: Boolean) {
@@ -335,6 +335,7 @@ class MainActivity : AppCompatActivity() {
 
     fun showAiAssistant(initialPrompt: String = "") {
         if (isFinishing || isDestroyed || aiDialog?.isShowing == true) return
+        ProductAnalytics.record(Event.AI_OPEN)
         val dialog = BottomSheetDialog(this)
         aiDialog = dialog
         dialog.setOnDismissListener { aiDialog = null }

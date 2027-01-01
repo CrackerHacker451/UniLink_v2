@@ -43,6 +43,15 @@ private fun label(event: String) = when (event) {
     "team_publish_success" -> "Team published successfully"
     "project_filter" -> "Project filter selected"
     "squads_open" -> "Squads opened"
+    "clubs_open" -> "Campus clubs"
+    "leaderboard_open" -> "Leaderboard"
+    "live_stage_open" -> "Live stage"
+    "arena_open" -> "Campus arena"
+    "doubts_open" -> "Doubt board"
+    "focus_open" -> "Focus room"
+    "vault_open" -> "Notes vault"
+    "barter_open" -> "Barter board"
+    "speedlink_open" -> "SpeedLink"
     else -> "Other"
 }
 

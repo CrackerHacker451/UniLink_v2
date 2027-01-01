@@ -32,6 +32,8 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.unilink.R
+import com.example.unilink.utils.ProductAnalytics
+import com.example.unilink.utils.ProductAnalytics.Event
 import com.example.unilink.activities.*
 import com.example.unilink.adapters.*
 import com.example.unilink.databinding.FragmentHomeBinding
@@ -432,10 +434,11 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupClickListeners() {
-        binding.btnCampusClubs.setOnClickListener { navigateTo(ClubsActivity::class.java, it) }
+        binding.btnCampusClubs.setOnClickListener { ProductAnalytics.record(Event.CLUBS_OPEN); navigateTo(ClubsActivity::class.java, it) }
 
         binding.btnLeaderboardHeader.setOnClickListener {
             HapticUtils.playSelection(it)
+            ProductAnalytics.record(Event.LEADERBOARD_OPEN)
             navigateTo(LeaderboardActivity::class.java, it)
         }
 
@@ -475,10 +478,10 @@ class HomeFragment : Fragment() {
         popup.setOnMenuItemClickListener { item ->
             HapticUtils.playSelection(view)
             when (item.itemId) {
-                1 -> startActivity(Intent(ctx, CreateTeamActivity::class.java))
-                2 -> startActivity(Intent(ctx, RandomMatchActivity::class.java))
+                1 -> { ProductAnalytics.record(Event.CREATE_TEAM_OPEN); startActivity(Intent(ctx, CreateTeamActivity::class.java)) }
+                2 -> { ProductAnalytics.record(Event.SPEEDLINK_OPEN); startActivity(Intent(ctx, RandomMatchActivity::class.java)) }
                 3 -> startActivity(Intent(ctx, NearbyStudentsActivity::class.java))
-                4 -> startActivity(Intent(ctx, com.example.unilink.activities.CampusArenaActivity::class.java))
+                4 -> { ProductAnalytics.record(Event.ARENA_OPEN); startActivity(Intent(ctx, com.example.unilink.activities.CampusArenaActivity::class.java)) }
                 5 -> startActivity(Intent(ctx, ProfileActivity::class.java))
                 6 -> showStreakModal()
                 7 -> (activity as? MainActivity)?.showAiAssistant()
@@ -502,12 +505,14 @@ class HomeFragment : Fragment() {
         dialogView.findViewById<View>(R.id.cardDashHackathons)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.HACKATHONS_OPEN)
             startActivity(Intent(ctx, HackathonsHubActivity::class.java))
         }
 
         dialogView.findViewById<View>(R.id.cardDashSpeedLink)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.SPEEDLINK_OPEN)
             startActivity(Intent(ctx, RandomMatchActivity::class.java))
         }
 
@@ -526,36 +531,42 @@ class HomeFragment : Fragment() {
         dialogView.findViewById<View>(R.id.cardDashArena)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.ARENA_OPEN)
             startActivity(Intent(ctx, com.example.unilink.activities.CampusArenaActivity::class.java))
         }
 
         dialogView.findViewById<View>(R.id.cardDashBroadcast)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.LIVE_STAGE_OPEN)
             startActivity(Intent(ctx, LiveStreamActivity::class.java))
         }
 
         dialogView.findViewById<View>(R.id.cardDashBarter)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.BARTER_OPEN)
             startActivity(Intent(ctx, BarterBlockActivity::class.java))
         }
 
         dialogView.findViewById<View>(R.id.cardDashDoubts)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.DOUBTS_OPEN)
             startActivity(Intent(ctx, DoubtBoardActivity::class.java))
         }
 
         dialogView.findViewById<View>(R.id.cardDashFocus)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.FOCUS_OPEN)
             startActivity(Intent(ctx, FocusRoomActivity::class.java))
         }
 
         dialogView.findViewById<View>(R.id.cardDashVault)?.setOnClickListener {
             HapticUtils.playSelection(it)
             dialog.dismiss()
+            ProductAnalytics.record(Event.VAULT_OPEN)
             startActivity(Intent(ctx, VaultActivity::class.java))
         }
 
