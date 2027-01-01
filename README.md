@@ -1,27 +1,16 @@
-# 🚀 Newton's Lobby (`UniLink`) — The Campus Operating System & AI Trust Layer
+# Newton’s Lobby (UniLink)
 
-[![Build Status](https://img.shields.io/badge/Build-Passing-10B981?style=for-the-badge&logo=android)](https://github.com/CrackerHacker451/UniLink_v2)
-[![World ID Agent Pass](https://img.shields.io/badge/World_ID_Agent_Pass-Auth_Verified-10B981?style=for-the-badge)](https://auth.world.org)
-[![Arkiv DB-Chain](https://img.shields.io/badge/Arkiv_Network-Web3_Database-84CC16?style=for-the-badge)](https://arkiv.network)
-[![0G Private Computer](https://img.shields.io/badge/0G_AI_Compute-Verified_Run-06B6D4?style=for-the-badge)](https://0g.ai)
-[![World ID 4.0](https://img.shields.io/badge/World_ID_4.0-IDKit_Liveness_Verified-10B981?style=for-the-badge)](https://worldcoin.org)
-[![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
+Android campus collaboration app, Firebase rules, enrollment functions and a Node.js verification and push service. The Android application ID is `com.example.unilink`.
 
-**Newton's Lobby** (`com.Newtons_Lobby.myapp`) is an unrestricted, AI-native, privacy-preserving Campus Operating System built for modern university students. Powered by **World ID Agent Pass** (`https://auth.world.org/`), **World ID 4.0 Proportional Trust Engine**, **Arkiv Network DB-Chain** (`@arkiv-network/sdk`), **0G Private Computer** (verifiable zero-knowledge AI computer vision & inference), and **WebRTC Full HD 1080p SpeedLink**, Newton's Lobby unifies academic collaboration, campus networking, barter trading, and real-time social connection into a single minimal dark glass interface.
-
----
+**Review before release.** Read the [India release review](docs/INDIA_RELEASE_REVIEW.md), [signing checklist](SECURITY_RELEASE.md) and [event publishing guide](docs/HACKATHON_FEEDS.md). This is a development build. The original competition material below and the landing page include simulations. They do not establish encryption, payouts, identity verification, availability or legal compliance.
 
 ## Website companion
 
 [Open Newton's Lobby on the web](https://newtonslobby.com/#teams). Android and the website use Firebase project `uni-link-b7f2c` and the same Firebase UID when the user chooses the same sign-in provider and account. Android accepts the full email address used on the website or an existing Newton username.
 
-Team Squads reads and writes Firestore `projects/{projectId}` directly. New writes no longer mirror teams to `hl_teams` or `hackathon_teams`, and existing data stays in place. Writes require verified email or the app's server-issued human verification. Firebase enforces the owner and team capacity.
+Team Squads uses Firestore `projects/{projectId}`. Team creation requires verified email and a matching enrollment claim. Firebase rules check owner and capacity. The Android team chat still writes compatibility copies of messages. Account for both in moderation, retention and deletion.
 
-This repository owns the combined Firestore and Storage rules. Deploy only those rules here for the web integration and deploy Hosting separately from the [website repository](https://github.com/CrackerHacker451/newtonslobby).
-
-```bash
-firebase deploy --only firestore:rules,storage --project uni-link-b7f2c
-```
+This repository owns the combined Firestore rules, indexes and Storage rules. Stage them together with the enrollment hook and both clients. Coordinate Hosting separately with the [website repository](https://github.com/CrackerHacker451/newtonslobby). Do not deploy the demo over the companion site.
 
 The web companion can open the Android Teams, Clubs, and specific project detail screens through navigation-only links (newtonslobby://campus/...). Project share links use https://newtonslobby.com/?team=ID#teams. No auth token is passed in links. The website shares the existing inbox and may mark its own notifications as read; native chat links require a server-confirmed membership check. Signed-out users authenticate in Android and app-lock checks still apply. Website profile, UniCoins balance, conversation directory and club discovery are read-only views of the canonical Firebase records; no data migration is performed.
 
@@ -29,7 +18,9 @@ Test this configuration and both clients in staging before a production rollout.
 
 ---
 
-## 🌐 World ID Agent Pass & IDKit Track Qualifications ($12,500 Total Prize Pool)
+## Archived competition description and demo claims
+
+### 🌐 World ID Agent Pass & IDKit Track Qualifications ($12,500 Total Prize Pool)
 
 Newton's Lobby integrates **World ID Agent Pass** (`https://auth.world.org/`) and **IDKit Proportional Trust Assurance** with App ID **`app_ce59eafb4c64fb4dff9ac783c593702a`**.
 
@@ -43,7 +34,9 @@ Newton's Lobby integrates **World ID Agent Pass** (`https://auth.world.org/`) an
 
 ---
 
-## 🌐 World ID Agent Pass & IDKit Track Qualifications ($12,500 Total Pool)
+## Archived competition description and demo claims
+
+### 🌐 World ID Agent Pass & IDKit Track Qualifications ($12,500 Total Pool)
 
 Newton's Lobby integrates **World ID Agent Pass** (`https://auth.world.org/`) and **IDKit Proportional Trust Assurance** with App ID **`app_23a9608a2238c84f5588e72b1e101d93`** and Relying Party ID **`rp_f622b6e137cc091b`**.
 

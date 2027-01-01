@@ -16,7 +16,6 @@ import com.example.unilink.repository.ProjectRepository
 import com.example.unilink.utils.ThemeUtils
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
-import com.google.android.gms.ads.AdRequest
 import kotlinx.coroutines.launch
 
 class FindTeamActivity : AppCompatActivity() {
@@ -48,7 +47,6 @@ class FindTeamActivity : AppCompatActivity() {
         setupRecyclerView()
         setupSearch()
         setupCategories()
-        loadBannerAd()
 
         binding.fabCreateTeam.setOnClickListener {
             startActivity(Intent(this, CreateTeamActivity::class.java))
@@ -196,32 +194,5 @@ class FindTeamActivity : AppCompatActivity() {
             putExtra("projectId", project.projectId)
         }
         startActivity(intent)
-    }
-
-    private fun loadBannerAd() {
-        val uid = auth.currentUser?.uid ?: return
-        com.example.unilink.repository.UserRepository().getUserById(uid) { user ->
-            if ((user?.isPremium == true) || (user?.isVip == true)) {
-                binding.adView.visibility = View.GONE
-            } else {
-                val adRequest = AdRequest.Builder().build()
-                binding.adView.loadAd(adRequest)
-            }
-        }
-    }
-
-    override fun onPause() {
-        binding.adView.pause()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        binding.adView.resume()
-    }
-
-    override fun onDestroy() {
-        binding.adView.destroy()
-        super.onDestroy()
     }
 }

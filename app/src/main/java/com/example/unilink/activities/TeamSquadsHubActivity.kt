@@ -21,6 +21,7 @@ class TeamSquadsHubActivity : AppCompatActivity() {
     private lateinit var binding: ActivityTeamSquadsHubBinding
     private val projectRepository = ProjectRepository()
     private lateinit var projectAdapter: ProjectAdapter
+    private val eventName by lazy { intent.getStringExtra("hackathonName")?.takeIf { it.length in 1..140 } }
     private var teamListener: ListenerRegistration? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,8 +40,13 @@ class TeamSquadsHubActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
+        eventName?.let {
+            supportActionBar?.title = "Event teams"
+            supportActionBar?.subtitle = null
+            binding.tvTeamsHeading.text = getString(R.string.team_for_event, it)
+        }
         binding.btnCreateTeamSmall.setOnClickListener {
-            startActivity(Intent(this, CreateTeamActivity::class.java))
+            startActivity(Intent(this, CreateTeamActivity::class.java).putExtra("hackathonName", eventName))
         }
         binding.btnOpenTeamsWeb.setOnClickListener { openTeamsOnWebsite() }
 
@@ -60,6 +66,7 @@ class TeamSquadsHubActivity : AppCompatActivity() {
             if (action == "join") {
                 Toast.makeText(this, "Joining ${project.displayTitle}... 🚀", Toast.LENGTH_SHORT).show()
                 projectRepository.joinProject(project.projectId) { joined ->
+                    if (isFinishing || isDestroyed) return@joinProject
                     if (!joined) {
                         Toast.makeText(this, R.string.shared_teams_join_failed, Toast.LENGTH_LONG).show()
                         return@joinProject
@@ -91,6 +98,7 @@ class TeamSquadsHubActivity : AppCompatActivity() {
         binding.teamEmptyState.setOnClickListener(null)
         projectAdapter.submitList(emptyList())
         teamListener = projectRepository.getAllProjects(
+            hackathonName = eventName,
             onError = {
                 projectAdapter.submitList(emptyList())
                 binding.teamEmptyState.text = "${getString(R.string.shared_teams_unavailable)} Tap to retry."
@@ -100,7 +108,8 @@ class TeamSquadsHubActivity : AppCompatActivity() {
             onResult = { projects ->
                 val openTeams = projects.filterNot { it.status.equals("Completed", ignoreCase = true) }
                 projectAdapter.submitList(openTeams)
-                binding.teamEmptyState.text = getString(R.string.shared_teams_empty)
+                binding.teamEmptyState.text = if (eventName == null) getString(R.string.shared_teams_empty)
+                    else "No teams yet. Create the first one for this event."
                 binding.teamEmptyState.visibility = if (openTeams.isEmpty()) View.VISIBLE else View.GONE
                 binding.teamEmptyState.setOnClickListener(null)
             }

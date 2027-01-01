@@ -49,7 +49,9 @@ class NewtonsLobbyTrustViewModel(application: Application) : AndroidViewModel(ap
             }
             val app = getApplication<Application>()
             try {
-                app.startActivity(Intent(app, HumanVerificationActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                app.startActivity(Intent(app, HumanVerificationActivity::class.java)
+                    .setAction(HumanVerificationActivity.START)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 _uiState.value = TrustUiState.Idle
             } catch (e: Exception) {
                 _uiState.value = TrustUiState.Failed("Could not open verification. Please try again.")

@@ -21,7 +21,6 @@ import com.example.unilink.activities.SignupActivity
 import com.example.unilink.activities.ProfileSetupActivity
 import android.content.Intent
 import com.example.unilink.utils.WinterSnowOverlay
-import com.google.android.gms.ads.MobileAds
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -71,7 +70,10 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
         // 1. Initialize Firebase first before any Firebase service calls
         try {
             FirebaseApp.initializeApp(this)
-            auth.addAuthStateListener { state -> ThemeUtils.lockSession.observe(state.currentUser?.uid) }
+            auth.addAuthStateListener { state ->
+                if (state.currentUser == null) com.example.unilink.activities.StudentSession.clear()
+                ThemeUtils.lockSession.observe(state.currentUser?.uid)
+            }
         } catch (e: Exception) {
             android.util.Log.e("UniLinkApp", "Firebase init failed: ${e.message}")
         }
@@ -99,12 +101,6 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
             } catch (e: Exception) {
                 android.util.Log.e("UniLinkApp", "App Check init error: ${e.message}")
-            }
-
-            try {
-                MobileAds.initialize(this) {}
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
 
             try {

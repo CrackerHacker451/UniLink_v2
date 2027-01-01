@@ -23,7 +23,7 @@ internal object StudentSafety {
                 minLines = 3
             }
             val dialog = AlertDialog.Builder(screen).setTitle("Report student")
-                .setMessage("Newton Student Safety & Campus Moderation Team (Lead: Laltesh Chaudhary) reviews reports within 24 hours. Your account ID and the reported account ID will be included.")
+                .setMessage("Campus moderators receive both account IDs and your description. Do not attach or copy abusive media. For urgent safety issues, also contact local authorities.")
                 .setView(reason).setNegativeButton("Cancel", null).setPositiveButton("Submit report", null).show()
             dialog.getButton(-1).setOnClickListener {
                 val detail = reason.text.toString().trim()

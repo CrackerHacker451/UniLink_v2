@@ -175,13 +175,12 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showPrivacyPolicyDialog() {
         AlertDialog.Builder(this)
-            .setTitle("Newton's Lobby Privacy Policy 🛡️")
+            .setTitle("Privacy and your data")
             .setMessage(
-                "Your privacy and security are Newton's Lobby's top priorities.\n\n" +
-                "1. Data Security: Your profile, messages, and campus data are encrypted in transit and at rest.\n" +
-                "2. Location Controls: Location features (Radar & Nearby) are opt-in and can be hidden anytime using Incognito Mode.\n" +
-                "3. Account Sovereignty: You have full control to edit or permanently delete your account and data at any time.\n" +
-                "4. Zero Selling: We do not sell your personal information or university records to third parties."
+                "Firebase processes your account, campus email, profile, messages, uploads and device token for sign-in, collaboration and notifications. Other enrolled users can read shared profiles, including email, and project details.\n\n" +
+                "Chat is not end-to-end encrypted. Team messages are shared with current members and mirrored for the website. Avoid sharing passwords, IDs or confidential files.\n\n" +
+                "Campus discovery uses shared profiles without GPS. Optional verification uses World ID. AI features may send your input to external providers. Opening hackathons contacts event sources. Check their privacy terms before applying.\n\n" +
+                "Edit your profile in the app. For access, correction, withdrawal, complaints or deletion, contact dtgtgm@gmail.com. Deletion requires a verified support request. Shared or legally required records may be retained."
             )
             .setPositiveButton("I Understand", null)
             .show()

@@ -3,12 +3,7 @@ package com.example.unilink.activities
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.unilink.R
 import com.example.unilink.databinding.ActivityCreateTeamBinding
 import com.example.unilink.repository.GeminiRepository
@@ -20,6 +15,9 @@ class CreateTeamActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityCreateTeamBinding
     private val projectRepository = ProjectRepository()
+    private val eventName by lazy {
+        intent.getStringExtra("hackathonName")?.trim()?.takeIf { it.length in 1..140 }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -31,6 +29,12 @@ class CreateTeamActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+
+        eventName?.let { name ->
+            binding.tvEventName.visibility = android.view.View.VISIBLE
+            binding.tvEventName.text = getString(R.string.team_for_event, name)
+            if (savedInstanceState == null) binding.etTags.setText("Hackathon")
+        }
 
         binding.btnAiSuggest.setOnClickListener {
             binding.btnAiSuggest.isEnabled = false
@@ -57,43 +61,6 @@ class CreateTeamActivity : AppCompatActivity() {
         }
     }
 
-    private fun showComposeBottomSheet(content: @androidx.compose.runtime.Composable (com.google.android.material.bottomsheet.BottomSheetDialog) -> Unit) {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val composeView = ComposeView(this).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                content(dialog)
-            }
-        }
-        dialog.setContentView(composeView)
-
-        dialog.findViewById<android.view.View>(com.google.android.material.R.id.container)?.let { container ->
-            container.setViewTreeLifecycleOwner(this)
-            container.setViewTreeViewModelStoreOwner(this)
-            container.setViewTreeSavedStateRegistryOwner(this)
-        }
-
-        dialog.show()
-    }
-
-    private fun showSelfieCheckTeamGate(onVerified: () -> Unit) {
-        showComposeBottomSheet { dialog ->
-            val viewModel = com.example.unilink.worldid.NewtonsLobbyTrustViewModel(application)
-            viewModel.resetState()
-            com.example.unilink.worldid.NewtonsLobbyTrustSheet(
-                projectId = "team_gate_${System.currentTimeMillis()}",
-                projectTitle = "Team Creation Gate",
-                tier = com.example.unilink.worldid.CredentialTier.SELFIE_CHECK,
-                viewModel = viewModel,
-                onVerifiedSuccess = {
-                    dialog.dismiss()
-                    onVerified()
-                },
-                onClose = { dialog.dismiss() }
-            )
-        }
-    }
-
     private fun createTeam() {
         val title = binding.etTeamTitle.text.toString().trim()
         val description = binding.etTeamDescription.text.toString().trim()
@@ -113,17 +80,29 @@ class CreateTeamActivity : AppCompatActivity() {
         }
         if (binding.etTags.invalid(FormChecks.entries(tags.size))) return
 
-        showSelfieCheckTeamGate {
-            binding.btnCreateTeam.isEnabled = false
-            projectRepository.createProject(title, description, skills, tags, maxTeamSize = teamSize) { success ->
-                if (success) {
-                    Toast.makeText(this, getString(R.string.team_created_success), Toast.LENGTH_SHORT).show()
-                    finish()
-                } else {
-                    binding.btnCreateTeam.isEnabled = true
-                    Toast.makeText(this, getString(R.string.team_created_failed), Toast.LENGTH_SHORT).show()
-                }
-            }
+        val account = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+        if (!StudentSession.allows(account)) {
+            Toast.makeText(this, "Sign in with your verified campus account first.", Toast.LENGTH_LONG).show()
+            return
         }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Publish this team?")
+            .setMessage("Your name, team details and membership will be visible to enrolled students on Android and the web. Anyone eligible can join while spots remain. Creating a team does not register it with an event organizer.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Publish") { _, _ ->
+                if (account !== com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ||
+                    !StudentSession.allows(account) || !binding.btnCreateTeam.isEnabled) return@setPositiveButton
+                binding.btnCreateTeam.isEnabled = false
+                projectRepository.createProject(title, description, skills, tags, maxTeamSize = teamSize, hackathonName = eventName) { success ->
+                    if (isFinishing || isDestroyed) return@createProject
+                    if (success) {
+                        Toast.makeText(this, getString(R.string.team_created_success), Toast.LENGTH_SHORT).show()
+                        finish()
+                    } else {
+                        binding.btnCreateTeam.isEnabled = true
+                        Toast.makeText(this, getString(R.string.team_created_failed), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.show()
     }
 }

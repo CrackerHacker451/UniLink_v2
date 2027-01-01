@@ -50,14 +50,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.get('humanVerified', false) == true;
     }
 
-    // Core authentication: any signed in user can access core app features (Login, Chat, Projects, Profile).
+    // All student features require the email-bound sign-in claim.
     function isAuthenticated() {
       return isSignedIn();
     }
 
     // Fields only the server may write (World ID results).
     function worldFields() {
-      return ['worldIdVerified', 'worldIdBadge', 'worldIdCredential', 'sybilScore', 'lastVerifiedAt', 'humanVerified'];
+      return ['worldIdVerified', 'worldIdBadge', 'worldIdCredential', 'sybilScore', 'lastVerifiedAt', 'humanVerified',
+        'isHumanVerified', 'worldIdNullifierHash', 'worldIdVerificationLevel', 'worldIdProof', 'lastVerifiedTimestamp'];
     }
 
     function isOwner(userId) {
@@ -133,7 +134,8 @@ service cloud.firestore {
 
     function isValidMessageData(data) {
       return data.senderId == request.auth.uid &&
-             data.messageText is string && data.messageText.size() <= 5000;
+             data.messageText is string && data.messageText.size() <= 5000 &&
+             data.get('duelWager', 0) == 0;
     }
 
     function isValidPostData(data) {
@@ -168,13 +170,14 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      // Verified humans can read profiles; anyone signed in can read their own (needed to finish sign-up).
+      // Profiles are shared with roster-verified students. Keep private fields separate.
       allow read: if isAuthenticated() || isOwner(userId);
 
       allow create: if (isOwner(userId) || isAdmin()) &&
                        request.resource.data.uid == userId &&
                        (isAdmin() || request.resource.data.email == request.auth.token.email) &&
                        request.resource.data.get('latitude',null) == null && request.resource.data.get('longitude',null) == null &&
+                       request.resource.data.get('fcmToken', null) == null && request.resource.data.get('phoneNumber', null) == null &&
                        !request.resource.data.keys().hasAny(worldFields()) &&
                        hasRequiredFields(['uid', 'name', 'username', 'email', 'userType', 'isOnline', 'uniCoins', 'createdAt']) &&
                        isValidUserData(request.resource.data) &&
@@ -185,6 +188,8 @@ service cloud.firestore {
       allow update: if (isOwner(userId) || isAdmin()) &&
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(worldFields()) &&
                        isValidUserData(request.resource.data) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fcmToken','phoneNumber']) ||
+                         (request.resource.data.get('fcmToken',null) == null && request.resource.data.get('phoneNumber',null) == null)) &&
                        uidNotModified() &&
                        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || isAdmin()) &&
                        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['latitude','longitude']) ||
@@ -295,7 +300,7 @@ service cloud.firestore {
           (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
            resource.data.senderId == request.auth.uid &&
            request.resource.data.senderId == resource.data.senderId &&
-           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['type','replyToId','helpfulEligible','timestamp']) &&
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['type','replyToId','helpfulEligible','timestamp','duelWager']) &&
            request.resource.data.get('receiverId', '') == resource.data.get('receiverId', '')) ||
           (isParticipant(get(/databases/$(database)/documents/chats/$(chatId)).data) &&
            get(/databases/$(database)/documents/chats/$(chatId)).data.get('isGroup', false) == false &&
@@ -478,7 +483,7 @@ service cloud.firestore {
     }
 
     match /hackathon_teams/{teamId} {
-      allow read, create, update, delete: if isAuthenticated();
+      allow read: if isAuthenticated();
     }
 
     match /teams/{teamId} {
@@ -725,7 +730,9 @@ service cloud.firestore {
     // Day 7 reward claims: verified humans only, own claim only, create-once (no update/delete).
     match /day7RewardClaims/{claimId} {
       allow read: if isAuthenticated() && (resource == null || resource.data.uid == request.auth.uid);
-      allow create: if isAuthenticated() && request.resource.data.uid == request.auth.uid;
+      allow create: if isHumanVerified() && request.resource.data.uid == request.auth.uid &&
+        request.resource.data.keys().hasOnly(['uid','cycleId','coins','claimedAt']) &&
+        request.resource.data.coins == 150 && request.resource.data.claimedAt == request.time;
     }
 
     // World ID bookkeeping (worldPairings, worldNullifiers, worldHumanByUid) is written by the

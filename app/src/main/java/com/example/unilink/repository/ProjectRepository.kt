@@ -41,6 +41,7 @@ class ProjectRepository {
         skills: List<String>,
         tags: List<String> = emptyList(),
         maxTeamSize: Int = 4,
+        hackathonName: String? = null,
         onComplete: (Boolean) -> Unit
     ) {
         val user = auth.currentUser ?: return onComplete(false)
@@ -48,6 +49,7 @@ class ProjectRepository {
             return onComplete(false)
         }
 
+        if (hackathonName != null && (hackathonName.isBlank() || hackathonName.length > 140)) return onComplete(false)
         val project = projects.document()
         fun save(name: String?) {
             if (name.isNullOrBlank() || name.length > 80) {
@@ -57,6 +59,7 @@ class ProjectRepository {
             project.set(mapOf(
                 "projectId" to project.id,
                 "title" to title,
+                "hackathonName" to hackathonName,
                 "description" to description,
                 "ownerId" to user.uid,
                 "ownerName" to name,
@@ -171,58 +174,31 @@ class ProjectRepository {
 
     fun getAllProjects(
         onError: (Exception) -> Unit,
-        onResult: (List<Project>) -> Unit
+        onResult: (List<Project>) -> Unit,
+        hackathonName: String? = null,
+        mine: Boolean = false,
+        limit: Long = 100,
+        onPage: (Boolean, Boolean) -> Unit = { _, _ -> }
     ): ListenerRegistration {
-        // 1. Deliver Cache First for 0ms Instant Loading
-        projects.limit(30).get(com.google.firebase.firestore.Source.CACHE)
-            .addOnSuccessListener { cacheSnap ->
-                if (cacheSnap != null && !cacheSnap.isEmpty) {
-                    val cachedProjects = cacheSnap.documents.mapNotNull(::readProject)
-                        .filterNot { it.status.equals("Completed", ignoreCase = true) }
-                    if (cachedProjects.isNotEmpty()) onResult(cachedProjects)
-                }
-            }
-
-        // 2. Real-time Snapshot Listener with Bounded Limit (No nested network waterfall)
-        return projects.limit(40).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+        val viewer = auth.currentUser?.uid
+        val query = when {
+            hackathonName != null -> projects.whereEqualTo("hackathonName", hackathonName)
+            mine && viewer != null -> projects.whereArrayContains("members", viewer)
+            else -> projects.orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+        }
+        // A single listener delivers cache then server in order. Fetch one extra row for paging.
+        return query.limit(limit + 1).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (viewer != auth.currentUser?.uid) return@addSnapshotListener
             if (error != null) {
                 onError(error)
                 return@addSnapshotListener
             }
             if (snapshot == null) return@addSnapshotListener
-            val appProjects = snapshot.documents.mapNotNull(::readProject)
-            onResult(appProjects.filterNot { it.status.equals("Completed", ignoreCase = true) })
-        }
-    }
-
-    fun getHackathons(onResult: (List<Project>) -> Unit): ListenerRegistration {
-        val aiFallbacks = com.example.unilink.agents.HackathonResearcherAgent.getFallbackResearchedHackathons()
-        val webHackathonEvent = Project(
-            projectId = "web_hacknit_2026",
-            title = "🚀 HackNIT 2026: 48-Hour Campus Hackathon",
-            description = "Official campus hackathon from UniLink Web Platform. 48-hour intensive building sprint for campus developers & designers!",
-            ownerName = "UniLink Web Platform",
-            skillsRequired = listOf("Android", "Web3", "AI/ML", "UI/UX"),
-            tags = listOf("hackathon", "event", "campus"),
-            maxTeamSize = 4,
-            hackathonName = "HackNIT 2026",
-            source = "unilink_web_platform"
-        )
-        val initialList: List<Project> = (aiFallbacks + listOf(webHackathonEvent))
-            .distinctBy { p: Project -> (p.hackathonName ?: p.title ?: p.projectId).lowercase() }
-
-        // 1. Deliver Fallback/Cache Instantly (0ms)
-        onResult(initialList)
-
-        // 2. Real-time Listener on projects with hackathon filter (No nested network waterfall)
-        return projects.limit(30).addSnapshotListener { snapshot, _ ->
-            val appHackathons: List<Project> = snapshot?.documents?.mapNotNull(::readProject)
-                ?.filter { it.hackathonName != null || it.tags?.any { t -> t.contains("hackathon", ignoreCase = true) || t.contains("event", ignoreCase = true) } == true }
-                ?: emptyList()
-
-            val combined: List<Project> = (appHackathons + initialList)
-                .distinctBy { p: Project -> (p.hackathonName ?: p.title ?: p.projectId).lowercase() }
-            onResult(combined)
+            val page = snapshot.documents.take(limit.toInt()).mapNotNull(::readProject)
+                .filterNot { it.status.equals("Completed", ignoreCase = true) }
+                .sortedByDescending { it.createdAt?.time ?: 0L }
+            onPage(snapshot.size() > limit, snapshot.metadata.isFromCache)
+            onResult(page)
         }
     }
 

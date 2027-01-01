@@ -77,12 +77,15 @@ class ChatActivity : AppCompatActivity() {
             
             if (isProjectSync) {
                 val owner = auth.currentUser?.uid ?: return@let
-                val imageId = db.collection("projects").document(cid).collection("messages").document().id
+                val imageId = java.util.UUID.randomUUID().toString()
                 fun result(ok: Boolean) {
                     if (_binding != null && !ok) Toast.makeText(this, "Could not share photo", Toast.LENGTH_SHORT).show()
                 }
                 storageRepository.uploadProjectImage(cid, owner, imageId, it) { uploaded ->
-                    if (uploaded) chatRepository.sendProjectImage(cid, owner, imageId, currentUsername, ::result)
+                    if (uploaded) chatRepository.sendProjectImage(cid, owner, imageId, currentUsername) { sent ->
+                        if (!sent) storageRepository.discardProjectImage(cid, owner, imageId)
+                        result(sent)
+                    }
                     else result(false)
                 }
                 return@let
@@ -422,7 +425,10 @@ class ChatActivity : AppCompatActivity() {
         supportActionBar?.setDisplayShowTitleEnabled(false)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
-        if (isGroup) {
+        if (isProjectSync) {
+            binding.tvChatReceiverName.text = name ?: "Project"
+            binding.tvChatReceiverStatus.text = "Shared with team members"
+        } else if (isGroup) {
             binding.tvChatReceiverStatus.text = "Group Chat"
             binding.ivChatReceiverAvatar.setImageResource(R.drawable.ic_profile_placeholder)
             db.collection("chats").document(chatId ?: "").get().addOnSuccessListener { doc ->
@@ -478,31 +484,45 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun acceptDuelChallenge(msg: ChatMessage) {
-        val currentUid = auth.currentUser?.uid ?: return
-        val cid = chatId ?: return
-        
-        userRepository.getUserById(currentUid) { user ->
-            if ((user?.uniCoins ?: 0) < 50) {
-                Toast.makeText(this, "Insufficient UniCoins! Need 50 to accept duel.", Toast.LENGTH_LONG).show()
-                return@getUserById
-            }
-            
-            chatRepository.updateDuelStatus(cid, msg.messageId, "active")
-            val intent = Intent(this, DuelQuizActivity::class.java).apply {
-                putExtra("chatId", cid)
-                putExtra("messageId", msg.messageId)
-                putExtra("subject", msg.duelSubject ?: "General Knowledge")
-                putExtra("wager", msg.duelWager ?: 25)
-                putExtra("partnerId", msg.senderId)
-                putExtra("isHost", false)
-            }
-            startActivity(intent)
+        if (isProjectSync || isGroup || (msg.duelWager ?: 0) != 0) {
+            Toast.makeText(this, "Only free practice duels are supported.", Toast.LENGTH_SHORT).show()
+            return
         }
+        val cid = chatId ?: return
+        chatRepository.updateDuelStatus(cid, msg.messageId, "active")
+        startActivity(Intent(this, DuelQuizActivity::class.java).apply {
+            putExtra("chatId", cid)
+            putExtra("messageId", msg.messageId)
+            putExtra("subject", msg.duelSubject ?: "General Knowledge")
+            putExtra("partnerId", msg.senderId)
+            putExtra("isHost", false)
+        })
     }
 
     private var visibleChatMessages = emptyList<ChatMessage>()
 
     private fun showMessageActions(msg: ChatMessage) {
+        if (isProjectSync && msg.type == com.example.unilink.repository.ProjectImage.TYPE) {
+            val project = chatId ?: return
+            storageRepository.readProjectImage(project, msg.senderId, msg.messageId) { bytes ->
+                if (_binding == null || isFinishing || isDestroyed) return@readProjectImage
+                if (bytes == null) {
+                    Toast.makeText(this, "Photo unavailable", Toast.LENGTH_SHORT).show()
+                    return@readProjectImage
+                }
+                val image = android.widget.ImageView(this).apply {
+                    adjustViewBounds = true
+                    contentDescription = "Project photo"
+                    load(bytes) {
+                        diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                        memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                    }
+                }
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setView(image).setPositiveButton("Close", null).show()
+            }
+            return
+        }
         val actions = mutableListOf("Copy", "Forward", "Reply")
         val ownId = auth.currentUser?.uid
         val question = visibleChatMessages.firstOrNull {
@@ -511,7 +531,7 @@ class ChatActivity : AppCompatActivity() {
         if (!isProjectSync && ownId != null && question != null && msg.type == "text" && msg.senderId != ownId) {
             actions.add("Mark Helpful")
         }
-        if (msg.senderId == auth.currentUser?.uid) {
+        if (!isProjectSync && msg.senderId == auth.currentUser?.uid) {
             actions.add("Edit")
             actions.add("Delete")
         }
@@ -524,6 +544,11 @@ class ChatActivity : AppCompatActivity() {
                         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         val decrypted = EncryptionUtils.decrypt(msg.messageText, chatId ?: "")
                         val clip = android.content.ClipData.newPlainText("UniLink Message", decrypted)
+                        if (android.os.Build.VERSION.SDK_INT >= 24) {
+                            clip.description.extras = android.os.PersistableBundle().apply {
+                                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                            }
+                        }
                         clipboard.setPrimaryClip(clip)
                         Toast.makeText(this, "Message copied", Toast.LENGTH_SHORT).show()
                     }
@@ -640,7 +665,7 @@ class ChatActivity : AppCompatActivity() {
                         typingHandler.postDelayed(stopTypingRunnable, 2500)
                     } else {
                         typingHandler.removeCallbacks(stopTypingRunnable)
-                        chatRepository.setTypingStatus(id, false)
+                        if (!isProjectSync) chatRepository.setTypingStatus(id, false)
                     }
                 }
             }
@@ -792,7 +817,7 @@ class ChatActivity : AppCompatActivity() {
                 val cid = chatId ?: return@setItems
                 val rid = receiverId ?: return@setItems
 
-                chatRepository.sendDuelRequest(cid, rid, 25, selectedSubject) { success ->
+                chatRepository.sendDuelRequest(cid, rid, selectedSubject) { success ->
                     if (success) {
                         Toast.makeText(this, "⚔️ Challenge sent! Waiting for partner to accept...", Toast.LENGTH_SHORT).show()
                     } else {
@@ -837,7 +862,11 @@ class ChatActivity : AppCompatActivity() {
     private fun listenForMessages() {
         chatId?.let { id ->
             messageListener = chatRepository.listenForMessages(id, isProjectSync, null, {
-                if (_binding != null) Toast.makeText(this, "Chat unavailable", Toast.LENGTH_SHORT).show()
+                if (_binding != null) {
+                    visibleChatMessages = emptyList()
+                    adapter.updateMessages(emptyList())
+                    Toast.makeText(this, "Chat unavailable", Toast.LENGTH_SHORT).show()
+                }
             }) { messages, _, _ ->
                 if (_binding == null) return@listenForMessages
                 visibleChatMessages = messages
@@ -867,7 +896,7 @@ class ChatActivity : AppCompatActivity() {
         super.onPause()
         chatId?.let { id ->
             typingHandler.removeCallbacks(stopTypingRunnable)
-            chatRepository.setTypingStatus(id, false)
+            if (!isProjectSync) chatRepository.setTypingStatus(id, false)
         }
     }
 

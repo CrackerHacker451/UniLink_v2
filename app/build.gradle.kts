@@ -176,8 +176,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.livedata.ktx)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.fragment.ktx)
-    implementation(libs.play.services.ads)
-    implementation(libs.play.services.location)
     implementation(libs.webrtc)
     implementation(libs.googleai)
 

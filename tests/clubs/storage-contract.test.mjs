@@ -77,3 +77,26 @@ test('project image reads follow membership and failed uploads can be removed by
   await assertSucceeds(deleteObject(own));
   await assert.rejects(getBytes(own), {code:'storage/object-not-found'});
 });
+
+test('roster and verification are required even for owner paths', async () => {
+  const path = 'post_images/alice/private.jpg';
+  for (const claims of [
+    {email:'alice@example.edu',email_verified:true},
+    {email:'alice@example.edu',email_verified:false,nstEmail:'alice@example.edu'},
+    {email:'alice@example.edu',email_verified:true,nstEmail:'other@example.edu'}
+  ]) {
+    const storage = env.authenticatedContext('alice', claims).storage();
+    await assertFails(uploadBytes(ref(storage,path),bytes,jpg));
+  }
+});
+
+test('member uploads are immutable, validated and scoped to the sender', async () => {
+  const a = bucket('alice'), b = bucket('bob');
+  const path = 'teams/project-1/attachments/alice/new.jpg';
+  await assertFails(uploadBytes(ref(b,path),bytes,jpg));
+  await assertFails(uploadBytes(ref(a,path),bytes,{contentType:'application/octet-stream'}));
+  await assertSucceeds(uploadBytes(ref(a,path),bytes,jpg));
+  await assertFails(uploadBytes(ref(a,path),bytes,jpg));
+  await assertFails(uploadBytes(ref(a,'vault_files/alice/notes.pdf'),bytes,jpg));
+  await assertFails(uploadBytes(ref(a,'post_images/legacy.jpg'),bytes,jpg));
+});

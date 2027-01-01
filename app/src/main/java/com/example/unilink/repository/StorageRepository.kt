@@ -64,26 +64,26 @@ class StorageRepository {
 
     private fun upload(owner: String, ref: StorageReference, done: (String?) -> Unit, privateObject: Boolean = false, start: () -> UploadTask) {
         val currentUid = uid()
-        if (currentUid == null) {
+        if (currentUid != owner) {
             Log.w("StorageRepository", "Cannot upload: User is not authenticated")
             return done(null)
         }
         val task = try { start() } catch (e: Exception) {
-            Log.e("StorageRepository", "Upload failed to start: ${e.message}")
+            Log.e("StorageRepository", "Upload failed to start")
             return done(null)
         }
         task.addOnCompleteListener { result ->
-            if (!result.isSuccessful) {
-                Log.e("StorageRepository", "Upload completed with error: ${result.exception?.message}")
+            if (!result.isSuccessful || uid() != owner) {
+                Log.e("StorageRepository", "Upload completed with error")
                 done(null)
             } else if (privateObject) {
                 done(ref.path)
             } else {
                 ref.downloadUrl.addOnCompleteListener { url ->
-                    if (url.isSuccessful) {
+                    if (url.isSuccessful && uid() == owner) {
                         done(url.result.toString())
                     } else {
-                        Log.e("StorageRepository", "Failed to retrieve downloadUrl: ${url.exception?.message}")
+                        Log.e("StorageRepository", "Failed to retrieve downloadUrl")
                         done(null)
                     }
                 }
@@ -96,15 +96,13 @@ class StorageRepository {
         val ref = storage?.reference?.child(path) ?: return done(null)
         worker.execute {
             val bytes = try { compact(uri, width, height) } catch (e: Exception) {
-                Log.w("StorageRepository", "Image decode failed: ${e.message}"); null
+                Log.w("StorageRepository", "Image decode failed"); null
             } catch (_: OutOfMemoryError) { null }
 
             main.post {
-                if (bytes != null) {
-                    upload(owner, ref, done, privateOwner != null) { ref.putBytes(bytes, metadata("image/jpeg")) }
-                } else {
-                    upload(owner, ref, done, privateOwner != null) { ref.putFile(uri, metadata("image/jpeg")) }
-                }
+                // Reject undecodable or oversized input instead of relabelling arbitrary files as JPEG.
+                if (bytes == null || (privateOwner != null && privateOwner != owner)) done(null)
+                else upload(owner, ref, done, privateOwner != null) { ref.putBytes(bytes, metadata("image/jpeg")) }
             }
         }
     }
@@ -183,19 +181,21 @@ class StorageRepository {
 
     private fun bannerPath(teamId: String, owner: String) = "teams/$teamId/banner/$owner/cover.jpg"
 
-    fun teamBanner(teamId: String, owner: String, done: (String?) -> Unit) {
+    fun teamBanner(teamId: String, owner: String, done: (ByteArray?) -> Unit) {
         val viewer = uid() ?: return done(null)
         if (teamId.isBlank() || '/' in teamId || owner.isBlank() || '/' in owner) return done(null)
         val ref = storage?.reference?.child(bannerPath(teamId, owner)) ?: return done(null)
-        ref.downloadUrl.addOnCompleteListener { result ->
-            done(if (result.isSuccessful && uid() == viewer) result.result.toString() else null)
+        ref.getBytes(ProjectImage.MAX_BYTES).addOnCompleteListener { result ->
+            done(if (result.isSuccessful && uid() == viewer) result.result else null)
         }
     }
 
-    fun uploadTeamBanner(teamId: String, imageUri: Uri, onComplete: (String?) -> Unit) {
+    fun uploadTeamBanner(teamId: String, imageUri: Uri, onComplete: (ByteArray?) -> Unit) {
         if (teamId.isBlank() || '/' in teamId) return onComplete(null)
         val owner = uid() ?: return onComplete(null)
-        image(bannerPath(teamId, owner), imageUri, 800, 500, onComplete)
+        image(bannerPath(teamId, owner), imageUri, 800, 500, { path ->
+            if (path == null) onComplete(null) else teamBanner(teamId, owner, onComplete)
+        }, owner)
     }
 
     fun uploadDareVideo(context: Context, videoUri: Uri, onResult: (String?) -> Unit) {

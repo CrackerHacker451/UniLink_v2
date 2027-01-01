@@ -72,7 +72,7 @@ class DuelQuizActivity : AppCompatActivity() {
         }
 
         setSupportActionBar(binding.toolbar)
-        supportActionBar?.title = "Battle for UniCoins"
+        supportActionBar?.title = "Practice quiz"
 
         if (isHost && duelId.isNotEmpty() && !duelId.startsWith("bot_")) {
             db.collection("duels").document(duelId).update("status", "active")
@@ -223,7 +223,7 @@ class DuelQuizActivity : AppCompatActivity() {
     }
 
     private fun determineOutcome(myScore: Long, partnerScore: Long) {
-        val myUid = auth.currentUser?.uid ?: return
+        if (auth.currentUser == null) return
 
         if (!duelId.startsWith("bot_")) {
             db.collection("duels").document(duelId).update("status", "finished")
@@ -232,31 +232,14 @@ class DuelQuizActivity : AppCompatActivity() {
             }
         }
 
-        when {
-            myScore > partnerScore -> {
-                updateCoins(myUid, 30, "Won Skill Duel ($myScore vs $partnerScore)! +30 UniCoins 🏆")
+        if (!isFinishing && !isDestroyed) {
+            val outcome = when {
+                myScore > partnerScore -> "You won"
+                myScore < partnerScore -> "Practice complete"
+                else -> "Draw"
             }
-            myScore < partnerScore -> {
-                updateCoins(myUid, 10, "Skill Duel Finished ($myScore vs $partnerScore). +10 UniCoins participation ⚡")
-            }
-            else -> {
-                updateCoins(myUid, 15, "Duel Draw ($myScore vs $partnerScore). +15 UniCoins 🤝")
-            }
-        }
-    }
-
-    private fun updateCoins(uid: String, amount: Int, msg: String) {
-        db.runTransaction { transaction ->
-            val ref = db.collection("users").document(uid)
-            val user = transaction.get(ref)
-            val current = user.getLong("uniCoins") ?: 0
-            val xp = user.getLong("totalXp") ?: 0
-            transaction.update(ref, "uniCoins", current + amount, "totalXp", xp + 20)
-        }.addOnSuccessListener {
-            if (!isFinishing && !isDestroyed) {
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                finish()
-            }
+            Toast.makeText(this, "$outcome · $myScore vs $partnerScore", Toast.LENGTH_LONG).show()
+            finish()
         }
     }
 

@@ -219,7 +219,7 @@ class ChatAdapter(
             }
             is DuelViewHolder -> {
                 holder.binding.tvDuelSubject.text = msg.duelSubject ?: "General Knowledge"
-                holder.binding.tvDuelWager.text = context.getString(R.string.duel_wager_format, msg.duelWager ?: 0)
+                holder.binding.tvDuelWager.text = if ((msg.duelWager ?: 0) == 0) "Free practice" else "Legacy challenge unavailable"
                 
                 when (msg.duelStatus) {
                     "finished" -> {

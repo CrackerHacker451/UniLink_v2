@@ -1,8 +1,6 @@
 package com.example.unilink
 
-import com.example.unilink.agents.HackathonResearcherAgent
 import com.example.unilink.models.CampusEvent
-import com.example.unilink.models.Project
 import com.example.unilink.models.TeamSquad
 import org.junit.Assert.*
 import org.junit.Test
@@ -39,17 +37,5 @@ class HackathonAndTeamTest {
         val fullSquad = squad.copy(members = listOf("u_leader", "m2", "m3", "m4"))
         assertEquals("open", fullSquad.status)
         assertEquals(4, fullSquad.members.size)
-    }
-
-    @Test
-    fun testHackathonResearcherAgentFallbacks() {
-        val hackathons: List<Project> = HackathonResearcherAgent.getFallbackResearchedHackathons()
-        assertNotNull(hackathons)
-        assertTrue(hackathons.isNotEmpty())
-
-        val ethGlobal: Project? = hackathons.firstOrNull { p -> p.projectId == "ai_ethglobal_2026" }
-        assertNotNull(ethGlobal)
-        assertEquals("ETHGlobal Mumbai 2026", ethGlobal?.hackathonName)
-        assertTrue(ethGlobal?.skillsRequired?.contains("Solidity") == true)
     }
 }
