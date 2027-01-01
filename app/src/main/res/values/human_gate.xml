@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="human_gate_base_url" translatable="false">https://uni-link-b7f2c.web.app</string>
+    <string name="human_gate_base_url" translatable="false"></string>
 </resources>

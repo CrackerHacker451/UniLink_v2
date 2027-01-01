@@ -126,7 +126,7 @@
     <!-- Hero Banner -->
     <div class="hero-card">
       <h1 class="hero-title">Newton's Lobby — The Campus OS & AI Trust Layer</h1>
-      <p class="hero-sub">The unrestricted, privacy-preserving campus platform for modern university students. Verified by World ID 4.0, 0G Private Computer ZK AI, and Arkiv Network DB-Chains.</p>
+      <p class="hero-sub">Newton’s Lobby campus demo. Wallet balances, AI replies, rewards, verification and file transfers on this page are simulations. Never enter personal data here.</p>
 
       <div class="status-chips">
         <span class="chip chip-lime">🌐 World ID 4.0: app_23a9608a2238c...</span>
@@ -136,8 +136,8 @@
       </div>
 
       <div class="btn-group">
-        <button class="btn-primary" onclick="launchAndroidApk()">Download Android APK 📲</button>
-        <button class="btn-secondary" onclick="openWorldIdVerify()">Verify World ID 🌐</button>
+        <button class="btn-primary" onclick="openProject()">View Android project</button>
+        <button class="btn-secondary" onclick="openPrivacy()">Privacy notice</button>
       </div>
     </div>
 
@@ -218,7 +218,7 @@
 
           <div class="dare-box">
             <h3 id="dare-title" style="margin:0 0 6px; color:#fff; font-size:16px;">1. NPC Challenge: Act like a video game NPC for 30 seconds</h3>
-            <p id="dare-desc" style="margin:0; color:#cbd5e1; font-size:13px;">Record a video acting like a video game NPC! 0G ZK Computer Vision will inspect your proof for +25 UniCoins & Star Badge!</p>
+            <p id="dare-desc" style="margin:0; color:#cbd5e1; font-size:13px;">Record a video acting like a video game NPC! Demo only. No proof will be processed.</p>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -231,7 +231,7 @@
         <div class="card">
           <div class="card-title">
             <span>🤖 0G iAI Compute Wallet</span>
-            <span class="chip chip-cyan">0G CP Live</span>
+            <span class="chip chip-cyan">Demo</span>
           </div>
           <p style="font-size:13px; color:var(--text-secondary);">Daily ZK AI compute credit balance for model execution and lecture note scans.</p>
           <div style="background:#080c10; padding:16px; border-radius:12px; border:1px solid var(--card-border); margin-bottom:12px;">
@@ -269,7 +269,7 @@
     <div id="tab-vault" class="tab-content" style="display:none;">
       <div class="card">
         <div class="card-title">
-          <span>📚 Campus Study Vault (Arkiv DB-Chain & Swarm Storage)</span>
+          <span>📚 Campus Study Vault demo</span>
           <span class="chip chip-gold">@arkiv-network/sdk</span>
         </div>
         <p style="font-size:13px; color:var(--text-secondary);">All course notes and PDF manuals are indexed on-chain with 30-day time-scoped expiration policies.</p>
@@ -280,7 +280,7 @@
               <div style="font-weight:bold; font-size:14px;">Calculus III Verified Lecture Notes</div>
               <div style="font-size:11px; color:var(--text-secondary);">Author: 0x3F89a019b88127cA... • Expiration: 30 Days (On-Chain)</div>
             </div>
-            <button class="btn-primary" style="padding:6px 12px; font-size:11px;" onclick="downloadVaultFile('bzz://7a8b9c0d...')">Swarm BZZ Download 📄</button>
+            <button class="btn-primary" style="padding:6px 12px; font-size:11px;" onclick="downloadVaultFile('bzz://7a8b9c0d...')">Preview example</button>
           </div>
         </div>
       </div>
@@ -301,12 +301,12 @@
       if (selected) selected.style.display = 'block';
     }
 
-    function launchAndroidApk() {
-      window.location.href = 'https://github.com/CrackerHacker451/UniLink_v2/releases/download/v2.0/app-debug.apk';
+    function openProject() {
+      window.location.href = 'https://github.com/CrackerHacker451/UniLink_v2';
     }
 
-    function openWorldIdVerify() {
-      window.location.href = '/verify.html';
+    function openPrivacy() {
+      window.location.href = '/privacy.html';
     }
 
     function sendAiQuery() {
@@ -314,31 +314,30 @@
       const terminal = document.getElementById('ai-terminal');
       if (!input.value.trim()) return;
 
-      const q = input.value.trim();
-      terminal.innerHTML += `<br><span style="color:#06b6d4;">User > ${q}</span>`;
+      const question = document.createElement('span');
+      question.style.color = '#06b6d4';
+      question.textContent = 'You › ' + input.value.trim();
+      terminal.append(document.createElement('br'), question);
       input.value = '';
-
-      setTimeout(() => {
-        terminal.innerHTML += `<br><span style="color:#84cc16;">UniAI 0G > [ZK Verified Response] Here is the step-by-step solution for your query! All formulas and code logic verified.</span>`;
-        terminal.scrollTop = terminal.scrollHeight;
-      }, 800);
+      terminal.append(document.createElement('br'), 'Demo reply › This example does not send your question to an AI service.');
+      terminal.scrollTop = terminal.scrollHeight;
     }
 
     function submitProof() {
-      alert("🤖 UniAI 0G ZK Computer Vision Proof Analyzer Ready! Upload your photo/video proof in the Android app to earn +25 UniCoins!");
+      alert("Demo only. No proof was submitted and no reward was awarded.");
     }
 
     function downloadVaultFile(bzzRef) {
-      alert("📥 Downloading AES-256 encrypted lecture file from Swarm BZZ reference: " + bzzRef);
+      alert("Demo only. There is no file to download.");
     }
 
     // 30-Minute Midnight Dare Rotation Timer
     const dares = [
-      { title: "1. NPC Challenge: Act like a video game NPC for 30 seconds", desc: "Record a video acting like a video game NPC! 0G ZK Computer Vision will inspect your proof for +25 UniCoins & Star Badge!" },
-      { title: "2. Developer Face Challenge: Recreate the face of a developer whose code just crashed", desc: "Post your hilarious reaction video/photo of code crashing! AI verified for +25 UniCoins!" },
-      { title: "3. Victory Dance: Perform a 10-second victory dance as if you just raised $10 million", desc: "Dance like you just closed a $10M round at ETHGlobal Mumbai! AI verified for +25 UniCoins!" },
-      { title: "4. ETHGlobal Meme: Create a funny meme about ETHGlobal Mumbai", desc: "Upload a legendary ETHGlobal Mumbai meme! AI verified for +25 UniCoins!" },
-      { title: "5. Funny Startup Slogan: Create a hilarious slogan for a completely ridiculous startup", desc: "Pitch a ridiculous startup slogan! AI verified for +25 UniCoins!" },
+      { title: "1. NPC Challenge: Act like a video game NPC for 30 seconds", desc: "Record a video acting like a video game NPC! Demo only. No proof will be processed." },
+      { title: "2. Developer Face Challenge: Recreate the face of a developer whose code just crashed", desc: "Post your hilarious reaction video/photo of code crashing! Demo only." },
+      { title: "3. Victory Dance: Perform a 10-second victory dance as if you just raised $10 million", desc: "Dance like you just closed a $10M round at ETHGlobal Mumbai! Demo only." },
+      { title: "4. ETHGlobal Meme: Create a funny meme about ETHGlobal Mumbai", desc: "Upload a legendary ETHGlobal Mumbai meme! Demo only." },
+      { title: "5. Funny Startup Slogan: Create a hilarious slogan for a completely ridiculous startup", desc: "Pitch a ridiculous startup slogan! Demo only." },
       { title: "6. Find a Developer: Find someone from another college, introduce yourself, and exchange project ideas", desc: "Meet a developer from another college, exchange project ideas, and post video proof!" }
     ];
 

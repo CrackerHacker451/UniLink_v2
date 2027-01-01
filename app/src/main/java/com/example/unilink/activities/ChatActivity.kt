@@ -484,26 +484,19 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun acceptDuelChallenge(msg: ChatMessage) {
-        val currentUid = auth.currentUser?.uid ?: return
-        val cid = chatId ?: return
-        
-        userRepository.getUserById(currentUid) { user ->
-            if ((user?.uniCoins ?: 0) < 50) {
-                Toast.makeText(this, "Insufficient UniCoins! Need 50 to accept duel.", Toast.LENGTH_LONG).show()
-                return@getUserById
-            }
-            
-            chatRepository.updateDuelStatus(cid, msg.messageId, "active")
-            val intent = Intent(this, DuelQuizActivity::class.java).apply {
-                putExtra("chatId", cid)
-                putExtra("messageId", msg.messageId)
-                putExtra("subject", msg.duelSubject ?: "General Knowledge")
-                putExtra("wager", msg.duelWager ?: 25)
-                putExtra("partnerId", msg.senderId)
-                putExtra("isHost", false)
-            }
-            startActivity(intent)
+        if (isProjectSync || isGroup || (msg.duelWager ?: 0) != 0) {
+            Toast.makeText(this, "Only free practice duels are supported.", Toast.LENGTH_SHORT).show()
+            return
         }
+        val cid = chatId ?: return
+        chatRepository.updateDuelStatus(cid, msg.messageId, "active")
+        startActivity(Intent(this, DuelQuizActivity::class.java).apply {
+            putExtra("chatId", cid)
+            putExtra("messageId", msg.messageId)
+            putExtra("subject", msg.duelSubject ?: "General Knowledge")
+            putExtra("partnerId", msg.senderId)
+            putExtra("isHost", false)
+        })
     }
 
     private var visibleChatMessages = emptyList<ChatMessage>()
@@ -672,7 +665,7 @@ class ChatActivity : AppCompatActivity() {
                         typingHandler.postDelayed(stopTypingRunnable, 2500)
                     } else {
                         typingHandler.removeCallbacks(stopTypingRunnable)
-                        chatRepository.setTypingStatus(id, false)
+                        if (!isProjectSync) chatRepository.setTypingStatus(id, false)
                     }
                 }
             }
@@ -824,7 +817,7 @@ class ChatActivity : AppCompatActivity() {
                 val cid = chatId ?: return@setItems
                 val rid = receiverId ?: return@setItems
 
-                chatRepository.sendDuelRequest(cid, rid, 25, selectedSubject) { success ->
+                chatRepository.sendDuelRequest(cid, rid, selectedSubject) { success ->
                     if (success) {
                         Toast.makeText(this, "⚔️ Challenge sent! Waiting for partner to accept...", Toast.LENGTH_SHORT).show()
                     } else {
@@ -869,7 +862,11 @@ class ChatActivity : AppCompatActivity() {
     private fun listenForMessages() {
         chatId?.let { id ->
             messageListener = chatRepository.listenForMessages(id, isProjectSync, null, {
-                if (_binding != null) Toast.makeText(this, "Chat unavailable", Toast.LENGTH_SHORT).show()
+                if (_binding != null) {
+                    visibleChatMessages = emptyList()
+                    adapter.updateMessages(emptyList())
+                    Toast.makeText(this, "Chat unavailable", Toast.LENGTH_SHORT).show()
+                }
             }) { messages, _, _ ->
                 if (_binding == null) return@listenForMessages
                 visibleChatMessages = messages
@@ -899,7 +896,7 @@ class ChatActivity : AppCompatActivity() {
         super.onPause()
         chatId?.let { id ->
             typingHandler.removeCallbacks(stopTypingRunnable)
-            chatRepository.setTypingStatus(id, false)
+            if (!isProjectSync) chatRepository.setTypingStatus(id, false)
         }
     }
 

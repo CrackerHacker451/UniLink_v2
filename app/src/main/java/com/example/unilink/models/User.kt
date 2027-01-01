@@ -68,12 +68,8 @@ data class User(
     var distanceKm: Double? = null,
     var lastActiveTime: Long = 0L,
 
-    // World ID Verification & Proof Audit Fields
-    var worldIdNullifierHash: String? = null,
-    var worldIdVerificationLevel: String? = null,
-    var worldIdProof: String? = null,
-    var isHumanVerified: Boolean = false,
-    var lastVerifiedTimestamp: Long = 0L,
+    // Read-only badge for display. Authorization is always based on server-issued claims.
+    var worldIdVerified: Boolean = false,
 
     // Campus Verification & Geofencing
     var verified: Boolean = false,
@@ -98,10 +94,6 @@ data class User(
             ?: rawImage?.takeIf { it.isNotBlank() }
 
     @get:Exclude
-    val worldIdVerified: Boolean
-        get() = isHumanVerified || !worldIdNullifierHash.isNullOrBlank()
-
-    @get:Exclude
     val isAdmin: Boolean
-        get() = isAdminField || userType.equals("Admin", ignoreCase = true) || email.contains("admin", ignoreCase = true)
+        get() = isAdminField
 }

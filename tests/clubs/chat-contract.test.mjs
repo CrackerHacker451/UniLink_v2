@@ -21,6 +21,11 @@ test('first message and chat are created atomically; receiver can mark seen only
   batch.set(room(a,'alice_bob'),{chatId:'alice_bob',participants:['alice','bob'],isGroup:false});
   batch.set(msg(a,'alice_bob'),{senderId:'alice',receiverId:'bob',messageText:'hello',status:'sent'});
   await assertSucceeds(batch.commit());
+  const duel = {senderId:'alice',receiverId:'bob',type:'duel',messageText:'practice',duelWager:25};
+  const invitation = doc(room(a,'alice_bob'),'messages','practice');
+  await assertFails(setDoc(invitation,duel));
+  await assertSucceeds(setDoc(invitation,{...duel,duelWager:0}));
+  await assertFails(updateDoc(invitation,{duelWager:25}));
   await assertFails(getDoc(msg(c,'alice_bob')));
   await assertFails(updateDoc(msg(b,'alice_bob'),{messageText:'changed'}));
   await assertSucceeds(updateDoc(msg(b,'alice_bob'),{status:'seen'}));
@@ -107,6 +112,10 @@ test('unapproved accounts, peer location edits, forged reports and blocked DMs f
   await assertSucceeds(setDoc(profile(a),{uid:'studentA',name:'Student',username:'student_a',email:'studentA@example.edu',userType:'Student',isOnline:false,isVip:false,isPremium:false,profileImageUrl:null,uniCoins:100,createdAt:serverTimestamp()}));
   await assertFails(updateDoc(profile(b),{city:'Fake'}));
   await assertFails(updateDoc(profile(a),{latitude:1}));
+  for (const change of [{worldIdVerified:true},{worldIdProof:'fake'},{humanVerified:true},
+                        {phoneNumber:'private'},{fcmToken:'private'}]) {
+    await assertFails(updateDoc(profile(a),change));
+  }
   await assertSucceeds(updateDoc(profile(a),{bio:'Robotics'}));
   const incident={reporter:'studentA',target:'studentB',status:'open',reason:'Spam',createdAt:serverTimestamp()};
   await assertFails(setDoc(report(b),incident));
@@ -133,4 +142,15 @@ test('unapproved accounts, peer location edits, forged reports and blocked DMs f
   await assertSucceeds(setDoc(room(a,'dmBlock'),{participants:['studentA','studentB'],isGroup:false}));
   await assertSucceeds(updateDoc(profile(a),{blockedUsers:['studentB']}));
   await assertFails(setDoc(msg(b,'dmBlock'),{senderId:'studentB',receiverId:'studentA',messageText:'hello'}));
+});
+
+test('a roster entry alone cannot authorize a human reward claim', async()=>{
+  const uid = 'rewardStudent', email = uid+'@example.edu';
+  const student = env.authenticatedContext(uid,{email,email_verified:true,nstEmail:email}).firestore();
+  const claim = db => doc(db,'day7RewardClaims','sample');
+  const data = {uid, cycleId:'example', coins:150, claimedAt:serverTimestamp()};
+  await assertFails(setDoc(claim(student),data));
+  const verified = account(uid);
+  await assertSucceeds(setDoc(claim(verified),data));
+  await assertFails(setDoc(claim(verified),data));
 });

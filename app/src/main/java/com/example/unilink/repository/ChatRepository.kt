@@ -219,7 +219,7 @@ class ChatRepository {
         }
     }
 
-    fun sendDuelRequest(chatId: String, receiverId: String, wager: Int, subject: String, onComplete: (Boolean) -> Unit) {
+    fun sendDuelRequest(chatId: String, receiverId: String, subject: String, onComplete: (Boolean) -> Unit) {
         val currentUserId = auth.currentUser?.uid ?: return
         val receiverUid = if (receiverId.isNotEmpty()) receiverId
                           else chatId.split("_").firstOrNull { it != currentUserId && it.isNotEmpty() } ?: ""
@@ -233,7 +233,7 @@ class ChatRepository {
             "receiverId" to receiverUid,
             "messageText" to "⚔️ Challenged you to a $subject Duel!",
             "type" to "duel",
-            "duelWager" to wager,
+            "duelWager" to 0,
             "duelSubject" to subject,
             "timestamp" to FieldValue.serverTimestamp(),
             "status" to "sent"
@@ -476,11 +476,14 @@ class ChatRepository {
                           update: (List<ChatMessage>, DocumentSnapshot?, Boolean) -> Unit): ListenerRegistration {
         val query = messages(id, project)
         val window = if (start == null) query.limitToLast(51) else query.startAt(start)
-        return window.addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
+        val viewer = auth.currentUser?.uid
+        return window.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null || snapshot == null || viewer == null || auth.currentUser?.uid != viewer) {
                 failed()
                 return@addSnapshotListener
             }
+            // A cache-only snapshot cannot confirm current chat or team membership.
+            if (snapshot.metadata.isFromCache) return@addSnapshotListener
             val docs = if (start == null) snapshot.documents.takeLast(50) else snapshot.documents
             val rows = docs.mapNotNull { doc ->
                 try {

@@ -175,7 +175,7 @@ fun NewtonsLobbyTrustSheet(
                             ) {
                                 Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                val btnText = if (tier == CredentialTier.PROOF_OF_HUMAN) "Start Proof of Human Scan 🌐" else "Start Selfie Check Team Gate 📸"
+                                val btnText = if (tier == CredentialTier.PROOF_OF_HUMAN) "Check World ID status" else "Start Selfie Check Team Gate 📸"
                                 Text(btnText, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
 
@@ -236,6 +236,10 @@ fun NewtonsLobbyTrustSheet(
                             ) {
                                 Text("Badge Unlocked: ${state.badge} 🌐", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
+                            Button(onClick = { viewModel.startLiveLivenessScan(projectId, tier) {
+                                onVerifiedSuccess()
+                                onClose()
+                            } }) { Text("Continue") }
                         }
                     }
                 }

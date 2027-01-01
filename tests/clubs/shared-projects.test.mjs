@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { writeBatch, deleteDoc, arrayRemove, arrayUnion, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, getDocs, limit, orderBy, query, where, writeBatch, deleteDoc, arrayRemove, arrayUnion, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 
 let env;
 const account = (uid, claims = { email_verified: true }) => env.authenticatedContext(uid, {
@@ -117,4 +117,25 @@ test('teams can name an event without publishing an official listing', async () 
   }));
   await assertFails(setDoc(doc(db,'hackathon_teams','generated'),{title:'AI suggestion'}));
   await assertFails(setDoc(doc(db,'campusEvents','generated'),{title:'Unreviewed',published:true}));
+});
+
+test('hackathon feed queries require publication, enrollment and a result limit', async () => {
+  const end = new Date('2030-04-02T12:00:00Z');
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    for (const published of [true,false]) {
+      await setDoc(doc(db,'campusEvents',String(published)),{category:'Hackathon',published,endsAt:end});
+    }
+  });
+  const events = db => collection(db,'campusEvents');
+  const page = (db, size) => getDocs(query(events(db),where('published','==',true),
+    where('category','==','Hackathon'),where('endsAt','>',new Date('2030-04-01T12:00:00Z')),
+    orderBy('endsAt'),limit(size)));
+  const signedIn = account('reader');
+  const result = await assertSucceeds(page(signedIn,150));
+  if (result.size !== 1 || result.docs[0].id !== 'true') throw Error('expected only published events');
+  await assertFails(page(account('no-roster',{}),150));
+  await assertFails(page(signedIn,151));
+  await assertFails(getDocs(query(events(signedIn),limit(10))));
+  await assertFails(getDoc(doc(signedIn,'campusEvents','false')));
 });
