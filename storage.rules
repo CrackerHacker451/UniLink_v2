@@ -4,7 +4,7 @@ service firebase.storage {
     function student() {
       return request.auth != null && request.auth.token.email_verified == true &&
         request.auth.token.email is string && request.auth.token.email.size() > 0 &&
-        request.auth.token.nstEmail == request.auth.token.email;
+        ('nstEmail' in request.auth.token) && request.auth.token.nstEmail == request.auth.token.email;
     }
     function owner(uid) {
       return student() && request.auth.uid == uid;
@@ -30,18 +30,18 @@ service firebase.storage {
     }
 
     match /profile_images/{uid}/{file} {
-      allow get: if owner(uid) || (student() && request.auth.token.humanVerified == true);
+      allow get: if owner(uid) || (student() && ('humanVerified' in request.auth.token) && request.auth.token.humanVerified == true);
       allow create, update: if owner(uid) && photo();
       allow delete: if owner(uid);
     }
     match /post_images/{uid}/{file} {
       allow get: if student();
-      allow create: if owner(uid) && photo();
+      allow create: if resource == null && owner(uid) && photo();
       allow delete: if owner(uid);
     }
     match /vault_files/{uid}/{file} {
       allow get: if student();
-      allow create: if owner(uid) && upload('application/pdf', 50);
+      allow create: if resource == null && owner(uid) && upload('application/pdf', 50);
       allow delete: if owner(uid);
     }
     // Legacy flat paths have no trustworthy uploader identity.
@@ -50,7 +50,7 @@ service firebase.storage {
 
     match /teams/{team}/attachments/{uid}/{file} {
       allow get: if student() && projectMember(team);
-      allow create: if owner(uid) && projectMember(team) && photo();
+      allow create: if resource == null && owner(uid) && projectMember(team) && photo();
       allow delete: if owner(uid) && projectMember(team);
     }
     match /teams/{team}/banner/{uid}/cover.jpg {
@@ -61,16 +61,16 @@ service firebase.storage {
     }
     match /chat_media/{chat}/{file} {
       allow get: if student() && chatMember(chat);
-      allow create: if student() && chatMember(chat) && photo();
+      allow create: if resource == null && student() && chatMember(chat) && photo();
     }
     match /dare_media/{uid}/{file} {
       allow get: if student();
-      allow create: if owner(uid) && (photo() || upload('video/(mp4|quicktime|webm)', 100));
+      allow create: if resource == null && owner(uid) && (photo() || upload('video/(mp4|quicktime|webm)', 100));
       allow delete: if owner(uid);
     }
     match /daredrop-entries/{uid}/{dare}/{entry} {
       allow get: if student();
-      allow create: if owner(uid) && (photo() || upload('video/(mp4|quicktime|webm)', 100));
+      allow create: if resource == null && owner(uid) && (photo() || upload('video/(mp4|quicktime|webm)', 100));
       allow delete: if owner(uid);
     }
   }
