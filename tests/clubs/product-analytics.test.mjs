@@ -15,7 +15,8 @@ test('analytics collections cannot be read or forged by clients including enroll
     'productAnalyticsDedup/private','productAnalyticsDaily/2027-01-01','productAnalyticsWeekly/2026-12-28'];
   // Use unique records only, no global clear that could interfere with other test files.
   await env.withSecurityRulesDisabled(async ctx => {
-    for (const path of paths) await setDoc(doc(ctx.firestore(),path),{test:true});
+    const db = ctx.firestore();
+    for (const path of paths) await setDoc(doc(db,path),{test:true});
   });
   const student = env.authenticatedContext('student',{email:'student@example.edu',nstEmail:'student@example.edu',email_verified:true}).firestore();
   const admin = env.authenticatedContext('admin',{email:'admin@nl-lobby.app',nstEmail:'admin@nl-lobby.app',email_verified:true,analyticsViewer:true}).firestore();
