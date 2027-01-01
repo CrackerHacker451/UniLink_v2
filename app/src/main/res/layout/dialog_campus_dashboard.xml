@@ -57,6 +57,40 @@
         android:columnCount="2"
         android:alignmentMode="alignBounds">
 
+        <!-- Hackathons & Team Squads -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDashHackathons"
+            android:layout_width="0dp"
+            android:layout_height="80dp"
+            android:layout_columnWeight="1"
+            android:layout_margin="4dp"
+            app:cardBackgroundColor="#2638BDF8"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#38BDF8"
+            app:strokeWidth="1dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="10dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🚀 Hackathons &amp; Squads"
+                    android:textColor="#38BDF8"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Form Team &amp; Build MVP"
+                    android:textColor="@color/white"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- SpeedLink Random Match -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardDashSpeedLink"

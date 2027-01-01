@@ -9,12 +9,16 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.example.unilink.R
 import com.example.unilink.adapters.ProjectAdapter
 import com.example.unilink.agents.HackathonResearcherAgent
 import com.example.unilink.databinding.ActivityHackathonsHubBinding
 import com.example.unilink.models.Project
 import com.example.unilink.repository.ProjectRepository
+import com.example.unilink.repository.UserRepository
+import com.example.unilink.utils.HapticUtils
 import com.example.unilink.utils.ThemeUtils
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.launch
 
@@ -22,6 +26,8 @@ class HackathonsHubActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHackathonsHubBinding
     private val projectRepository = ProjectRepository()
+    private val userRepository = UserRepository()
+    private val auth = FirebaseAuth.getInstance()
     private lateinit var hackathonAdapter: ProjectAdapter
     private var allHackathons = listOf<Project>()
     private var filteredHackathons = listOf<Project>()
@@ -45,6 +51,7 @@ class HackathonsHubActivity : AppCompatActivity() {
 
         setupRecyclerView()
         setupSearch()
+        setupButtons()
         loadHackathons()
 
         // Trigger AI Hackathon Research Agent in background to sync database
@@ -55,10 +62,74 @@ class HackathonsHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupButtons() {
+        binding.btnHeroAiMatch.setOnClickListener {
+            HapticUtils.playSelection(it)
+            runSmartAiMatch()
+        }
+
+        binding.btnHeroCreateTeam.setOnClickListener {
+            HapticUtils.playSelection(it)
+            startActivity(Intent(this, CreateTeamActivity::class.java))
+        }
+    }
+
+    private fun runSmartAiMatch() {
+        val uid = auth.currentUser?.uid ?: return
+        val dialogView = layoutInflater.inflate(R.layout.dialog_ai_teammate_matchmaker, null)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setView(dialogView).create()
+
+        val btnClose = dialogView.findViewById<android.widget.TextView>(R.id.btnCloseDialog)
+        val etSkill = dialogView.findViewById<android.widget.EditText>(R.id.etTargetSkill)
+        val btnRun = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnRunAiMatch)
+        val progress = dialogView.findViewById<com.google.android.material.progressindicator.LinearProgressIndicator>(R.id.matchProgress)
+        val resultsContainer = dialogView.findViewById<android.widget.LinearLayout>(R.id.llMatchResultsContainer)
+
+        val chipHackathon = dialogView.findViewById<com.google.android.material.chip.Chip>(R.id.chipHackathon)
+        val chipStartup = dialogView.findViewById<com.google.android.material.chip.Chip>(R.id.chipStartup)
+
+        btnClose?.setOnClickListener { dialog.dismiss() }
+
+        btnRun?.setOnClickListener { v ->
+            HapticUtils.playSelection(v)
+            val skillQuery = etSkill?.text?.toString()?.trim()?.ifEmpty { "Kotlin, AI/ML, UI/UX" } ?: "Kotlin, AI/ML, UI/UX"
+            val scope = if (chipHackathon?.isChecked == true) "Hackathon 🏆" else if (chipStartup?.isChecked == true) "Startup MVP 🚀" else "Group Assignment 📚"
+
+            progress?.visibility = View.VISIBLE
+            btnRun.isEnabled = false
+            btnRun.text = "Matching Skills..."
+
+            userRepository.getUserById(uid) { user ->
+                val mySkills = user?.skills?.joinToString() ?: "Kotlin, Android, AI"
+                val prompt = "Act as an AI Hackathon Matchmaker. Project Scope: $scope. Skill Needed: $skillQuery. User Skills: $mySkills. Recommend top 2 teammate profiles with match score % and key reasons."
+
+                lifecycleScope.launch {
+                    val response = com.example.unilink.repository.GeminiRepository().getAiHint(prompt, true)
+                    progress?.visibility = View.GONE
+                    btnRun.isEnabled = true
+                    btnRun.text = "Find Best Teammates ✨"
+
+                    resultsContainer?.visibility = View.VISIBLE
+                    resultsContainer?.removeAllViews()
+
+                    val resultTv = android.widget.TextView(this@HackathonsHubActivity).apply {
+                        text = response
+                        setTextColor(getColor(R.color.white))
+                        textSize = 13f
+                        setPadding(12, 12, 12, 12)
+                    }
+                    resultsContainer?.addView(resultTv)
+                }
+            }
+        }
+
+        dialog.show()
+    }
+
     private fun setupRecyclerView() {
         hackathonAdapter = ProjectAdapter { project, _ ->
             val eventName = project.hackathonName ?: project.displayTitle
-            Toast.makeText(this, "Joining $eventName Squad... 🚀", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Forming $eventName Squad... 🚀", Toast.LENGTH_SHORT).show()
             val intent = Intent(this, CreateTeamActivity::class.java).apply {
                 putExtra("hackathonName", eventName)
             }

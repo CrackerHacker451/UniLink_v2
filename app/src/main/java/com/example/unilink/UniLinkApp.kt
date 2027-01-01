@@ -76,20 +76,6 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
             android.util.Log.e("UniLinkApp", "Firebase init failed: ${e.message}")
         }
 
-        // 2. Install App Check Provider Factory (Debug for debug builds, Play Integrity for release)
-        try {
-            val debuggable = BuildConfig.DEBUG || (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            val factory = if (debuggable) DebugAppCheckProviderFactory.getInstance()
-                          else PlayIntegrityAppCheckProviderFactory.getInstance()
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
-
-        } catch (e: Exception) {
-            android.util.Log.e("UniLinkApp", "App Check init error: ${e.message}")
-        }
-        
-        // Enable vector support for older devices
-        AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
-
         // 2. Enable Firestore Persistent Disk Caching for Instant 0ms Screen Loading
         try {
             val db = FirebaseFirestore.getInstance()
@@ -101,18 +87,31 @@ class UniLinkApp : Application(), Application.ActivityLifecycleCallbacks, ImageL
             android.util.Log.e("UniLinkApp", "Firestore settings init error: ${e.message}")
         }
 
-        // 3. Initialize AdMob early
-        try {
-            MobileAds.initialize(this) {}
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        // Enable vector support for older devices
+        AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
 
-        // 4. Initialize Notification Channels
-        try {
-            NotificationHelper.init(this)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        // 3. Asynchronously offload secondary SDK initializations off the Main UI thread for 0ms Cold Start
+        java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+            try {
+                val debuggable = BuildConfig.DEBUG || (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                val factory = if (debuggable) DebugAppCheckProviderFactory.getInstance()
+                              else PlayIntegrityAppCheckProviderFactory.getInstance()
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory)
+            } catch (e: Exception) {
+                android.util.Log.e("UniLinkApp", "App Check init error: ${e.message}")
+            }
+
+            try {
+                MobileAds.initialize(this) {}
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+
+            try {
+                NotificationHelper.init(this)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
 
         // 5. Register Activity Lifecycle Callbacks for Accurate Online/Offline Presence

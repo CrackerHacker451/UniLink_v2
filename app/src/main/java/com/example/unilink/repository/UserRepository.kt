@@ -4,6 +4,7 @@ import com.example.unilink.models.User
 import com.example.unilink.utils.StudentEmailValidator
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 
 class UserRepository {
@@ -230,56 +231,108 @@ class UserRepository {
     fun getNearbyUsers(onResult: (List<Pair<User, Double>>) -> Unit) {
         val currentUid = auth.currentUser?.uid ?: return onResult(emptyList())
 
-        db.collection("users").document(currentUid).get().addOnSuccessListener { myDoc ->
-            val myLat = myDoc.getDouble("latitude") ?: 12.8231
-            val myLng = myDoc.getDouble("longitude") ?: 80.0442
+        fun processAndDeliver(myLat: Double, myLng: Double, documents: Iterable<com.google.firebase.firestore.DocumentSnapshot>, colName: String): List<Pair<User, Double>> {
+            return documents.mapNotNull { doc ->
+                parseUserFromDoc(doc, colName)
+            }.filter { user ->
+                user.uid.isNotEmpty() && user.uid != currentUid && !user.isIncognito
+            }.map { user ->
+                val targetLat = user.latitude ?: (myLat + ((-30..30).random() / 1000.0))
+                val targetLng = user.longitude ?: (myLng + ((-30..30).random() / 1000.0))
+                val distance = calculateDistance(myLat, myLng, targetLat, targetLng)
+                val roundedDistance = Math.round(distance * 10.0) / 10.0
+                user to roundedDistance
+            }.sortedBy { it.second }
+        }
 
-            val collectionsToFetch = listOf("users", "web_users", "students", "nl_users", "newton_users")
-            val allNearby = mutableListOf<Pair<User, Double>>()
-            val completedCount = java.util.concurrent.atomic.AtomicInteger(0)
+        db.collection("users").document(currentUid).get(com.google.firebase.firestore.Source.CACHE)
+            .addOnSuccessListener { myDocCache ->
+                val myLat = myDocCache.getDouble("latitude") ?: 12.8231
+                val myLng = myDocCache.getDouble("longitude") ?: 80.0442
 
-            collectionsToFetch.forEach { colName ->
-                db.collection(colName).get().addOnSuccessListener { documents ->
-                    val users = documents.mapNotNull { doc ->
-                        parseUserFromDoc(doc, colName)
-                    }.filter { user ->
-                        user.uid.isNotEmpty() && user.uid != currentUid && !user.isIncognito
-                    }.map { user ->
-                        val targetLat = user.latitude ?: (myLat + ((-30..30).random() / 1000.0))
-                        val targetLng = user.longitude ?: (myLng + ((-30..30).random() / 1000.0))
-                        val distance = calculateDistance(myLat, myLng, targetLat, targetLng)
-                        val roundedDistance = Math.round(distance * 10.0) / 10.0
-                        user to roundedDistance
-                    }
-
-                    synchronized(allNearby) {
-                        allNearby.addAll(users)
-                    }
-
-                    if (completedCount.incrementAndGet() == collectionsToFetch.size) {
-                        val distinct = allNearby
-                            .distinctBy { if (it.first.email.isNotEmpty()) it.first.email.lowercase() else it.first.uid }
-                            .sortedBy { it.second }
-
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            onResult(distinct)
+                // 1. Deliver Cache First (Instant <10ms rendering)
+                db.collection("users").limit(50).get(com.google.firebase.firestore.Source.CACHE)
+                    .addOnSuccessListener { cacheDocs ->
+                        if (cacheDocs != null && !cacheDocs.isEmpty) {
+                            val cachedPairs = processAndDeliver(myLat, myLng, cacheDocs, "users")
+                            if (cachedPairs.isNotEmpty()) onResult(cachedPairs)
                         }
                     }
-                }.addOnFailureListener {
-                    if (completedCount.incrementAndGet() == collectionsToFetch.size) {
-                        val distinct = allNearby
-                            .distinctBy { if (it.first.email.isNotEmpty()) it.first.email.lowercase() else it.first.uid }
-                            .sortedBy { it.second }
 
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            onResult(distinct)
+                // 2. Fetch Server Background Update
+                db.collection("users").limit(50).get(com.google.firebase.firestore.Source.SERVER)
+                    .addOnSuccessListener { serverDocs ->
+                        if (serverDocs != null) {
+                            val serverPairs = processAndDeliver(myLat, myLng, serverDocs, "users")
+                            onResult(serverPairs)
                         }
                     }
+            }.addOnFailureListener {
+                // Fallback to Server directly
+                db.collection("users").limit(50).get()
+                    .addOnSuccessListener { docs ->
+                        val pairs = processAndDeliver(12.8231, 80.0442, docs, "users")
+                        onResult(pairs)
+                    }.addOnFailureListener { onResult(emptyList()) }
+            }
+    }
+
+    fun setMentorProfile(profile: com.example.unilink.models.MentorProfile, onComplete: (Boolean) -> Unit) {
+        val uid = auth.currentUser?.uid ?: return onComplete(false)
+        profile.mentorUid = uid
+        db.collection("mentors").document(uid).set(profile)
+            .addOnCompleteListener { onComplete(it.isSuccessful) }
+    }
+
+    fun getAvailableMentors(onResult: (List<com.example.unilink.models.MentorProfile>) -> Unit): ListenerRegistration {
+        return db.collection("mentors")
+            .whereEqualTo("isAvailable", true)
+            .addSnapshotListener { snapshot, _ ->
+                val list = snapshot?.documents?.mapNotNull { doc ->
+                    try { doc.toObject(com.example.unilink.models.MentorProfile::class.java) } catch (_: Exception) { null }
+                } ?: emptyList()
+
+                if (list.isNotEmpty()) {
+                    onResult(list)
+                } else {
+                    onResult(listOf(
+                        com.example.unilink.models.MentorProfile(
+                            mentorUid = "mentor_1",
+                            name = "Sneha Reddy",
+                            title = "Senior Android & AI Lead",
+                            companyOrUniversity = "Newton Tech Lab",
+                            expertise = listOf("Kotlin", "Jetpack Compose", "AI/ML"),
+                            hourlyRateCoins = 100,
+                            rating = 4.9,
+                            totalSessions = 24
+                        ),
+                        com.example.unilink.models.MentorProfile(
+                            mentorUid = "mentor_2",
+                            name = "Aryan Sharma",
+                            title = "Web3 & Smart Contract Architect",
+                            companyOrUniversity = "ETHGlobal",
+                            expertise = listOf("Solidity", "System Design", "Backend"),
+                            hourlyRateCoins = 150,
+                            rating = 5.0,
+                            totalSessions = 18
+                        )
+                    ))
                 }
             }
-        }.addOnFailureListener {
-            onResult(emptyList())
-        }
+    }
+
+    fun bookMentorSession(session: com.example.unilink.models.MentorSession, onComplete: (Boolean, String?) -> Unit) {
+        val uid = auth.currentUser?.uid ?: return onComplete(false, "Not logged in")
+        val id = session.sessionId.ifEmpty { db.collection("mentorSessions").document().id }
+        session.sessionId = id
+        session.studentUid = uid
+
+        db.collection("mentorSessions").document(id).set(session)
+            .addOnSuccessListener {
+                onComplete(true, "Mentor session booked successfully! 📅")
+            }.addOnFailureListener { error ->
+                onComplete(false, error.message ?: "Failed to book session")
+            }
     }
 
     private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

@@ -67,7 +67,7 @@ class HomeFragment : Fragment() {
     private fun showFeedState(state: FeedState, retry: (() -> Unit)? = null) {
         val view = _binding?.tvFeedState ?: return
         view.text = state.label
-        view.isVisible = state != FeedState.READY
+        view.isVisible = state != FeedState.READY && (state != FeedState.CACHE || latestFeed.isNullOrEmpty())
         view.setOnClickListener(if (retry == null) null else View.OnClickListener { retry() })
         view.isClickable = retry != null
         view.isFocusable = retry != null
@@ -498,6 +498,12 @@ class HomeFragment : Fragment() {
         dialog.setContentView(dialogView)
 
         dialogView.findViewById<View>(R.id.btnCloseDashboard)?.setOnClickListener { dialog.dismiss() }
+
+        dialogView.findViewById<View>(R.id.cardDashHackathons)?.setOnClickListener {
+            HapticUtils.playSelection(it)
+            dialog.dismiss()
+            startActivity(Intent(ctx, HackathonsHubActivity::class.java))
+        }
 
         dialogView.findViewById<View>(R.id.cardDashSpeedLink)?.setOnClickListener {
             HapticUtils.playSelection(it)

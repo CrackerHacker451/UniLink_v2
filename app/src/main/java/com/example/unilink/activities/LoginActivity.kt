@@ -251,7 +251,7 @@ class LoginActivity : AppCompatActivity() {
     private fun loginFailure(message: String) {
         if (isFinishing || isDestroyed) return
         showLoading(false)
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        androidx.appcompat.app.AlertDialog.Builder(this).setMessage(message).setPositiveButton(android.R.string.ok, null).show()
     }
 
     private fun handleUserSync() {
@@ -289,18 +289,22 @@ class LoginActivity : AppCompatActivity() {
         val profile = db.collection("users").document(uid)
 
         val detectedCollege = StudentEmailValidator.getCollegeNameFromEmail(email)
+        val campusId = detectedCollege?.lowercase()?.replace(Regex("[^a-z0-9_]"), "") ?: "newton_campus"
         // Only create if the server confirms the profile doesn't exist.
         // Do not serialize User here: that model includes server-only World ID fields,
         // and merging it would overwrite unrelated account state.
         db.runTransaction { transaction ->
-            if (transaction.get(profile).exists()) {
+            val doc = transaction.get(profile)
+            if (doc.exists()) {
+                transaction.set(profile, mapOf("verified" to true, "campusId" to campusId), com.google.firebase.firestore.SetOptions.merge())
                 false
             } else {
                 val profileMap = mutableMapOf<String, Any?>(
                     "uid" to uid, "name" to name, "username" to username, "email" to email,
                     "userType" to "Student", "bio" to "", "profileImageUrl" to user.photoUrl?.toString(),
                     "uniCoins" to 100, "isOnline" to false, "isPremium" to false, "isVip" to false,
-                    "isAdmin" to false, "createdAt" to FieldValue.serverTimestamp()
+                    "isAdmin" to false, "verified" to true, "campusId" to campusId,
+                    "createdAt" to FieldValue.serverTimestamp()
                 )
                 if (detectedCollege != null) {
                     profileMap["collegeName"] = detectedCollege

@@ -9,21 +9,71 @@
       }
     },
     "presence": {
-      "$uid": {
+      "$campusId": {
+        "$uid": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
+    },
+    "lobbies": {
+      "$campusId": {
         ".read": "auth != null",
-        ".write": "auth != null && auth.uid === $uid"
+        ".write": "auth != null"
+      }
+    },
+    "hiringBoard": {
+      "$campusId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "hireRequests": {
+      "$requestId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "barterBlock": {
+      "$campusId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "barterOffers": {
+      "$postId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "skillDuels": {
+      "$campusId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "campusPulse": {
+      "$campusId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "stories": {
+      "$campusId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
       }
     },
     "signaling": {
       "$channelId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
+        ".read": "auth != null && (!data.exists() || data.child('members').child(auth.uid).exists() || root.child('channels').child($channelId).child('members').child(auth.uid).exists())",
+        ".write": "auth != null && (!data.exists() || data.child('members').child(auth.uid).exists() || root.child('channels').child($channelId).child('members').child(auth.uid).exists())"
       }
     },
     "chats": {
       "$chatId": {
-        ".read": "auth != null",
-        ".write": "auth != null"
+        ".read": "auth != null && (!data.exists() || data.child('participants').child(auth.uid).exists() || root.child('chats').child($chatId).child('participants').child(auth.uid).exists())",
+        ".write": "auth != null && (!data.exists() || data.child('participants').child(auth.uid).exists() || root.child('chats').child($chatId).child('participants').child(auth.uid).exists())"
       }
     }
   }
