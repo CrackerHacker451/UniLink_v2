@@ -7,7 +7,12 @@
     "start": "2026-12-15T13:00:00Z",
     "end": "2027-01-09T18:30:00Z",
     "closes": "2027-01-09T18:29:00Z",
-    "website": "https://skyvex.devfolio.co/schedule"
+    "website": "https://skyvex.devfolio.co/",
+    "organizer": "TIT student council",
+    "summary": "Online startup pitch. Select one of five tracks and submit one pitch deck per team.",
+    "guide": "For accessibility, show one task before and after your design. Confirm the Unstop submission link on the organizer page.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -15,7 +20,12 @@
     "city": "Ujjain, Madhya Pradesh",
     "start": "2027-01-04T02:30:00Z",
     "end": "2027-01-04T10:30:00Z",
-    "website": "https://incursion-of-coders-hackathon-hour.devfolio.co/"
+    "website": "https://incursion-of-coders-hackathon-hour.devfolio.co/",
+    "organizer": "Vikram University • CODE_D_CODE",
+    "summary": "College and university students can compete solo or in teams. The eight-hour build awards 30% for the prototype and 25% for innovation. ₹5,000 prize pool.",
+    "guide": "Get one user flow working by hour four. Test it offline and rehearse a live demo without slides.",
+    "checked": "2027-01-02",
+    "teamSize": "1–3"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -24,7 +34,12 @@
     "start": "2027-01-15T03:30:00Z",
     "end": "2027-01-16T09:30:00Z",
     "closes": "2026-12-31T18:29:00Z",
-    "website": "https://techacks05.devfolio.co/schedule"
+    "website": "https://techacks05.devfolio.co/",
+    "organizer": "Chitkara University • TecHacks",
+    "summary": "24-hour in-person build with mentors and a judging pitch.",
+    "guide": "Pick a track, agree on a test case and take a working first version to your mentor.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -33,7 +48,12 @@
     "start": "2027-01-16T03:30:00Z",
     "end": "2027-01-17T09:00:00Z",
     "closes": "2026-12-31T18:29:00Z",
-    "website": "https://goa-buildathon.devfolio.co/schedule"
+    "website": "https://goa-buildathon.devfolio.co/",
+    "organizer": "Goa Buildathon",
+    "summary": "36-hour student-run build in Goa.",
+    "guide": "Confirm travel after acceptance. Set a midpoint demo and reserve the last three hours for testing and your pitch.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -42,7 +62,12 @@
     "start": "2027-01-22T04:30:00Z",
     "end": "2027-01-24T06:30:00Z",
     "closes": "2027-01-03T18:29:00Z",
-    "website": "https://hack-1736.devfolio.co/schedule"
+    "website": "https://hack-1736.devfolio.co/",
+    "organizer": "CSEC • NIT Hamirpur",
+    "summary": "36-hour on-site hackathon at NIT Hamirpur.",
+    "guide": "Check the travel window before applying. Split interface and implementation work, then integrate on the first evening.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -51,7 +76,12 @@
     "start": "2027-01-24T03:30:00Z",
     "end": "2027-01-24T11:30:00Z",
     "closes": "2026-12-31T18:29:00Z",
-    "website": "https://hack-nexus.devfolio.co/schedule"
+    "website": "https://hack-nexus.devfolio.co/",
+    "organizer": "Hack Nexus",
+    "summary": "Student event in Nagpur with mentors and short project development time.",
+    "guide": "Write a one-sentence problem statement. Bring a sample input and show the result to a mentor early.",
+    "checked": "2027-01-02",
+    "teamSize": "1–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -60,7 +90,12 @@
     "start": "2027-01-29T04:30:00Z",
     "end": "2027-01-30T04:30:00Z",
     "closes": "2027-01-02T18:29:00Z",
-    "website": "https://innerve-11.devfolio.co/schedule"
+    "website": "https://innerve-11.devfolio.co/",
+    "organizer": "AIT Open Source Software Club",
+    "summary": "Student hackathon at Army Institute of Technology, Pune. No registration fee.",
+    "guide": "Check selection status before travel. Prepare a reproducible setup guide and a brief fallback recording.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -69,7 +104,12 @@
     "start": "2027-01-29T04:30:00Z",
     "end": "2027-01-30T04:30:00Z",
     "closes": "2027-01-27T18:30:00Z",
-    "website": "https://hackcelerate27.devfolio.co/schedule"
+    "website": "https://hackcelerate27.devfolio.co/",
+    "organizer": "Developer Students Club • SRM Ramapuram",
+    "summary": "Free, in-person 24-hour event with six tracks and a listed ₹1 lakh+ prize pool. No online screening.",
+    "guide": "Confirm check-in and venue. Compare the six tracks against your skills and pack a device that can run the demo locally.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -78,7 +118,11 @@
     "start": "2027-01-30T05:30:00Z",
     "end": "2027-01-31T04:00:00Z",
     "closes": "2027-01-05T18:29:00Z",
-    "website": "https://makeathon-9.devfolio.co/schedule"
+    "website": "https://makeathon-9.devfolio.co/",
+    "organizer": "Microsoft Learn Student Chapter",
+    "summary": "Open to undergraduates across disciplines and years. Online screening precedes the campus round. Each member submits matching answers.",
+    "guide": "Choose one published track. Prepare a shared draft and compare every member’s responses before submitting.",
+    "checked": "2027-01-02"
   },
   {
     "createdAt": "2027-01-01T00:00:00Z",
@@ -87,6 +131,12 @@
     "start": "2027-02-18T04:30:00Z",
     "end": "2027-02-19T04:30:00Z",
     "closes": "2027-01-19T18:30:00Z",
-    "website": "https://hack2027.devfolio.co/schedule"
+    "website": "https://hack2027.devfolio.co/",
+    "organizer": "SIMATS Engineering",
+    "summary": "National 24-hour hybrid hackathon in Chennai.",
+    "guide": "Confirm which rounds need travel. Assign a remote demo operator and test screen sharing with the full team.",
+    "checked": "2027-01-02",
+    "teamSize": "2–4",
+    "hybrid": true
   }
 ]
