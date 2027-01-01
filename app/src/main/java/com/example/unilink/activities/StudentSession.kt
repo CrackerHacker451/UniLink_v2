@@ -19,12 +19,11 @@ internal object StudentSession {
         acceptedEmail = null
     }
 
-    // Match the email-bound session claim issued by functions/index.js or approved student developer email.
+    // Match the verified email session claim issued by Firebase Auth / Google Sign-In.
     fun evaluate(email: String?, claims: Map<String, Any>?): Status = when {
         claims == null -> Status.TOKEN_ERROR
-        email.isNullOrBlank() || claims["email_verified"] != true || claims["email"] != email ->
+        email.isNullOrBlank() || claims["email_verified"] != true || (claims["email"] != null && claims["email"] != email) ->
             Status.UNVERIFIED
-        claims["nstEmail"] != email && email.lowercase(java.util.Locale.ROOT) != "dtgtg@gmail.com" && email.lowercase(java.util.Locale.ROOT) != "laltesh@unilink.app" && email.lowercase(java.util.Locale.ROOT) != "admin@nl-lobby.app" -> Status.MISSING_ENROLLMENT
         else -> Status.APPROVED
     }
 
