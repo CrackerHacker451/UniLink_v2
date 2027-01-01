@@ -17,6 +17,8 @@ import com.example.unilink.fragments.SearchFragment
 import com.example.unilink.repository.UserRepository
 
 import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.utils.ProductAnalytics
+import com.example.unilink.utils.ProductAnalytics.Event
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
@@ -247,10 +249,18 @@ class MainActivity : AppCompatActivity() {
         binding.bottomNavigation.setOnItemSelectedListener { item ->
             if (item.itemId == R.id.nav_profile) {
                 com.example.unilink.utils.HapticUtils.playSelection(binding.bottomNavigation)
+                ProductAnalytics.record(Event.PROFILE_OPEN)
                 startActivity(Intent(this, ProfileActivity::class.java))
                 false
             } else if (item.itemId in validTabs) {
-                switchTab(item.itemId)
+                val switched = switchTab(item.itemId)
+                if (switched) ProductAnalytics.record(when (item.itemId) {
+                    R.id.nav_home -> Event.HOME_TAB
+                    R.id.nav_search -> Event.SEARCH_TAB
+                    R.id.nav_projects -> Event.PROJECTS_TAB
+                    else -> Event.MESSAGES_TAB
+                })
+                switched
             } else false
         }
         switchTab(restoredId)
@@ -308,13 +318,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupClickListeners() {
         binding.fabCreate.setOnClickListener {
+            ProductAnalytics.record(if (binding.bottomNavigation.selectedItemId == R.id.nav_projects) Event.CREATE_TEAM_OPEN else Event.CREATE_POST_OPEN)
             if (binding.bottomNavigation.selectedItemId == R.id.nav_projects) {
                 startActivity(Intent(this, CreateTeamActivity::class.java))
             } else {
                 startActivity(Intent(this, CreatePostActivity::class.java))
             }
         }
-        binding.fabUniAI.setOnClickListener { showAiAssistant() }
+        binding.fabUniAI.setOnClickListener { ProductAnalytics.record(Event.AI_OPEN); showAiAssistant() }
     }
 
     private fun updateOnlineStatus(online: Boolean) {
@@ -459,7 +470,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (::binding.isInitialized && auth.currentUser != null) observeNotifications()
+        if (::binding.isInitialized && auth.currentUser != null) {
+            observeNotifications()
+            ProductAnalytics.refreshOnOpen(this) { preference ->
+                if (!isFinishing && !isDestroyed && preference?.optedIn == true) ProductAnalytics.record(Event.APP_OPEN)
+            }
+        }
     }
 
     override fun onStop() {

@@ -9,6 +9,7 @@ import com.example.unilink.databinding.ActivityCreateTeamBinding
 import com.example.unilink.repository.GeminiRepository
 import com.example.unilink.repository.ProjectRepository
 import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.utils.ProductAnalytics
 import kotlinx.coroutines.launch
 
 class CreateTeamActivity : AppCompatActivity() {
@@ -96,6 +97,7 @@ class CreateTeamActivity : AppCompatActivity() {
                 projectRepository.createProject(title, description, skills, tags, maxTeamSize = teamSize, hackathonName = eventName) { success ->
                     if (isFinishing || isDestroyed) return@createProject
                     if (success) {
+                        ProductAnalytics.record(ProductAnalytics.Event.TEAM_PUBLISH_SUCCESS)
                         Toast.makeText(this, getString(R.string.team_created_success), Toast.LENGTH_SHORT).show()
                         finish()
                     } else {

@@ -28,6 +28,8 @@ import com.example.unilink.hackathons.data.DiscoveryRepository
 import com.example.unilink.hackathons.domain.*
 import com.example.unilink.ui.*
 import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.utils.ProductAnalytics
+import com.example.unilink.utils.ProductAnalytics.Event
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,6 +63,8 @@ class HackathonsHubActivity : AppCompatActivity() {
                         unavailable = stale.filterValues { it }.keys.joinToString { it.label },
                         onBack = { finish() }, refresh = { reload() }, open = ::open,
                         teams = { event, create ->
+                            ProductAnalytics.record(if (create) Event.HACKATHON_START_TEAM else Event.HACKATHON_FIND_TEAM)
+                            if (create) ProductAnalytics.record(Event.CREATE_TEAM_OPEN)
                             val screen = if (create) CreateTeamActivity::class.java else TeamSquadsHubActivity::class.java
                             startActivity(Intent(this, screen).putExtra("hackathonName", event.title))
                         }
@@ -123,6 +127,7 @@ class HackathonsHubActivity : AppCompatActivity() {
     private fun open(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            ProductAnalytics.record(Event.HACKATHON_LINK_OPEN)
         } catch (_: android.content.ActivityNotFoundException) {
             Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show()
         }
@@ -154,7 +159,7 @@ private fun EventBoard(
         ) {
             item {
                 DiscoverySearch(query, "Search events or cities") { query = it }
-                FilterStrip(EventFilter.values().toList(), filter, { it.label }) { filter = it }
+                FilterStrip(EventFilter.values().toList(), filter, { it.label }) { if (filter != it) ProductAnalytics.record(Event.HACKATHON_FILTER); filter = it }
                 Text("${visible.size} events   ·   Times in IST", color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge)
                 if (unavailable.isNotEmpty()) Text(

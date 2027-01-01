@@ -125,3 +125,6 @@ exports.checkStudentLogin = beforeUserSignedIn(async event => {
   await checkStudent(event);
   return { sessionClaims: { nstEmail: event.data.email } };
 });
+
+// Optional, disabled-by-default aggregate product analytics.
+Object.assign(exports, require("./product-analytics"));

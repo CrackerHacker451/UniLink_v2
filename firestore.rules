@@ -976,6 +976,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Analytics has no direct SDK reads or writes, including for platform admins.
+    // Only the trusted callable functions operate these collections.
+    match /productAnalyticsConfig/{id} { allow read, write: if false; }
+    match /productAnalyticsConsent/{id} { allow read, write: if false; }
+    match /productAnalyticsDedup/{id} { allow read, write: if false; }
+    match /productAnalyticsDaily/{id} { allow read, write: if false; }
+    match /productAnalyticsWeekly/{id} { allow read, write: if false; }
+
     // Token Transfers
     match /token_transfers/{transferId} {
       allow read: if isAuthenticated() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());

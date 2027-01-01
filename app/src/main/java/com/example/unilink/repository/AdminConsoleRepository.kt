@@ -50,30 +50,10 @@ class AdminConsoleRepository {
         }.addOnFailureListener { done(false) }
     }
 
-    fun getOrganizerAnalytics(eventId: String, onResult: (com.example.unilink.models.OrganizerAnalytics) -> Unit) {
-        db.collection("organizerAnalytics").document(eventId).get().addOnSuccessListener { doc ->
-            val analytics = doc.toObject(com.example.unilink.models.OrganizerAnalytics::class.java)
-            onResult(analytics ?: com.example.unilink.models.OrganizerAnalytics(
-                eventId = eventId,
-                eventName = "Campus Hackathon",
-                totalRegistrations = 180,
-                totalSubmissions = 42,
-                teamsFormed = 45,
-                activeJudges = 6,
-                engagementRate = 94.5,
-                conversionRate = 88.2
-            ))
-        }.addOnFailureListener {
-            onResult(com.example.unilink.models.OrganizerAnalytics(
-                eventId = eventId,
-                eventName = "Campus Hackathon",
-                totalRegistrations = 180,
-                totalSubmissions = 42,
-                teamsFormed = 45,
-                activeJudges = 6,
-                engagementRate = 94.5,
-                conversionRate = 88.2
-            ))
-        }
+    /** A missing or inaccessible report must never be replaced with fabricated figures. */
+    fun getOrganizerAnalytics(eventId: String, onResult: (com.example.unilink.models.OrganizerAnalytics?) -> Unit) {
+        db.collection("organizerAnalytics").document(eventId).get(Source.SERVER).addOnSuccessListener { doc ->
+            onResult(doc.toObject(com.example.unilink.models.OrganizerAnalytics::class.java))
+        }.addOnFailureListener { onResult(null) }
     }
 }

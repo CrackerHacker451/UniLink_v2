@@ -15,6 +15,7 @@ import com.example.unilink.databinding.ActivitySettingsBinding
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.NotificationHelper
 import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.utils.ProductAnalytics
 import com.example.unilink.utils.WinterSnowOverlay
 import com.google.firebase.auth.FirebaseAuth
 
@@ -154,6 +155,8 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(this, BlockedUsersActivity::class.java))
         }
 
+        binding.rlProductAnalytics.setOnClickListener { showAnalyticsPreference() }
+
         binding.rlPrivacy.setOnClickListener {
             showPrivacyPolicyDialog()
         }
@@ -173,6 +176,48 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun showAnalyticsPreference() {
+        val row = binding.rlProductAnalytics
+        row.isEnabled = false
+        ProductAnalytics.refresh(this) { current ->
+            if (isFinishing || isDestroyed) return@refresh
+            row.isEnabled = true
+            if (current == null) {
+                Toast.makeText(this, "Measurement preference unavailable. Please retry.", Toast.LENGTH_LONG).show()
+                return@refresh
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Optional product measurement")
+                .setMessage("If you opt in, selected app actions are counted to improve features. Only fixed action categories and day/week totals are used. No messages, searches, item IDs, location or individual click history are shown. Only separately verified adults may opt in. This is optional and does not affect app access. You can turn it off here at any time.\n\n" +
+                    when {
+                        current.locallyPaused && current.preferenceOn -> "Paused on this device. Turn off again to confirm withdrawal for your account."
+                        current.optedIn -> "On for your account."
+                        current.preferenceOn -> "Collection is paused. A previous opt-in is still saved."
+                        current.available -> "Off."
+                        else -> "Unavailable or not eligible. No events will be collected."
+                    })
+                .setNeutralButton("Close", null)
+            fun save(enabled: Boolean) {
+                row.isEnabled = false
+                ProductAnalytics.setPreference(this, enabled) { result ->
+                    if (isFinishing || isDestroyed) return@setPreference
+                    row.isEnabled = true
+                    val message = when {
+                        result == null && !enabled -> "Paused on this device. Retry to confirm account-wide withdrawal."
+                        result == null -> "Could not enable optional measurement."
+                        enabled && result.optedIn -> "Optional measurement is on."
+                        !enabled && !result.preferenceOn -> "Optional measurement is off."
+                        else -> "Measurement remains unavailable."
+                    }
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            }
+            if (current.preferenceOn) dialog.setNegativeButton("Turn off") { _, _ -> save(false) }
+            if (current.available && !current.optedIn) dialog.setPositiveButton("Opt in") { _, _ -> save(true) }
+            dialog.show()
+        }
+    }
+
     private fun showPrivacyPolicyDialog() {
         AlertDialog.Builder(this)
             .setTitle("Privacy and your data")
@@ -180,6 +225,7 @@ class SettingsActivity : AppCompatActivity() {
                 "Firebase processes your account, campus email, profile, messages, uploads and device token for sign-in, collaboration and notifications. Other enrolled users can read shared profiles, including email, and project details.\n\n" +
                 "Chat is not end-to-end encrypted. Team messages are shared with current members and mirrored for the website. Avoid sharing passwords, IDs or confidential files.\n\n" +
                 "Campus discovery uses shared profiles without GPS. Optional verification uses World ID. AI features may send your input to external providers. Opening hackathons contacts event sources. Check their privacy terms before applying.\n\n" +
+                "Optional product measurement is off by default. Separately verified adults can choose to share fixed action categories in Settings; aggregate reports hide groups under five.\n\n" +
                 "Edit your profile in the app. For access, correction, withdrawal, complaints or deletion, contact dtgtgm@gmail.com. Deletion requires a verified support request. Shared or legally required records may be retained."
             )
             .setPositiveButton("I Understand", null)
