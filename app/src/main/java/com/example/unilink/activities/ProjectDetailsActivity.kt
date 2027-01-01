@@ -11,12 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import kotlinx.coroutines.launch
 import coil.load
 import com.example.unilink.R
 import com.example.unilink.adapters.LeaderboardAdapter
@@ -108,40 +106,6 @@ class ProjectDetailsActivity : AppCompatActivity() {
             showWorldIdTrustSheet(id, title)
         }
 
-        binding.btnArkivWeb3Ledger.setOnClickListener {
-            val id = projectId ?: "project_1"
-            val title = project?.displayTitle ?: "Student Project"
-            val canonicalUrl = runCatching { CampusLink.teamWebUrl(id) }.getOrDefault(CampusLink.teamsWebUrl())
-            lifecycleScope.launch {
-                val service = com.example.unilink.repository.ArkivDatabaseService()
-                val entity = service.createEntityOnArkivChain("posts", title, canonicalUrl, 30)
-                val explorerUrl = service.getArkivExplorerUrl(entity.txHash)
-                Toast.makeText(this@ProjectDetailsActivity, "🌐 Arkiv DB-Chain Entity: ${entity.txHash.take(16)}...", Toast.LENGTH_LONG).show()
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(explorerUrl)))
-                } catch (_: Exception) {}
-            }
-        }
-
-        binding.btnChainlinkCre.setOnClickListener {
-            val id = projectId ?: return@setOnClickListener
-            val title = project?.displayTitle ?: "Student Prototype"
-            val author = project?.ownerId ?: "author_uid"
-
-            Toast.makeText(this, "⬡ Initiating Chainlink CRE Runtime Environment...", Toast.LENGTH_SHORT).show()
-            lifecycleScope.launch {
-                val creService = com.example.unilink.chainlink.ChainlinkCreService()
-                val response = creService.triggerCreWorkflow(
-                    com.example.unilink.chainlink.CreWorkflowTriggerRequest(id, title, author)
-                )
-                val msg = "⬡ CRE Workflow Success!\nCode Score: ${response.aiCodeScore}/100\nGrant: \$${response.grantAmountUsdc} USDC (${response.grantWeight})\nTx: ${response.evmTxHash.take(18)}..."
-                androidx.appcompat.app.AlertDialog.Builder(this@ProjectDetailsActivity)
-                    .setTitle("Chainlink CRE Workflow Executed ⬡")
-                    .setMessage(msg)
-                    .setPositiveButton("OK") { d, _ -> d.dismiss() }
-                    .show()
-            }
-        }
     }
 
     private fun openTeamOnWebsite() {
@@ -224,7 +188,10 @@ class ProjectDetailsActivity : AppCompatActivity() {
 
     private fun updateUI(project: Project) {
         binding.tvTitle.text = project.displayTitle
-        binding.tvDescription.text = project.description ?: ""
+        binding.tvDescription.text = listOfNotNull(
+            project.hackathonName?.takeIf { it.isNotBlank() }?.let { getString(R.string.team_for_event, it) },
+            project.description
+        ).joinToString("\n\n")
         binding.tvStatus.text = project.status ?: "Open"
         binding.tvTeamSize.text = "${project.members.size} / ${project.effectiveMaxMembers} members"
 
@@ -301,7 +268,8 @@ class ProjectDetailsActivity : AppCompatActivity() {
                     "Open on newtonslobby.com",
                     "Change Team Banner",
                     "Mark as Completed",
-                    "Delete Project"
+                    "Delete Project",
+                    "Boost for 24 hours (50 UniCoins)"
                 )
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle("Owner Controls")
@@ -312,6 +280,11 @@ class ProjectDetailsActivity : AppCompatActivity() {
                             2 -> pickBannerLauncher.launch("image/*")
                             3 -> projectRepository.completeProject(project.projectId) { loadProjectDetails() }
                             4 -> confirmDeleteProject(project)
+                            5 -> projectRepository.boostProject(project.projectId) { success ->
+                                if (!isFinishing && !isDestroyed) Toast.makeText(this,
+                                    if (success) "Project boosted" else "Could not boost. Check your balance.",
+                                    Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                     .show()
@@ -319,6 +292,9 @@ class ProjectDetailsActivity : AppCompatActivity() {
         } else if (isMember) {
             binding.btnMainAction.text = "Open Workspace Chat"
             binding.btnMainAction.setOnClickListener { openWorkspaceChat(project) }
+        } else if (project.status.equals("Completed", ignoreCase = true)) {
+            binding.btnMainAction.text = "Project completed"
+            binding.btnMainAction.isEnabled = false
         } else if (project.members.size >= project.effectiveMaxMembers) {
             binding.btnMainAction.text = "Team Full"
             binding.btnMainAction.isEnabled = false

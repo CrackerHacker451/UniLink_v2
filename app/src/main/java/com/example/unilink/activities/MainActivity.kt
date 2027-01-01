@@ -113,10 +113,6 @@ class MainActivity : AppCompatActivity() {
         setupNavigation(savedInstanceState)
         setupClickListeners()
 
-        // Background AI Hackathon Research Agent
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.example.unilink.agents.HackathonResearcherAgent.startResearchInBackground(this@MainActivity)
-        }
         // Application lifecycle owns presence; avoid competing writes during activity transitions.
 
         com.example.unilink.services.FcmService.subscribeToGlobalUpdates()
@@ -289,7 +285,7 @@ class MainActivity : AppCompatActivity() {
                 .commitNow()
         }
         activeFragment = supportFragmentManager.findFragmentById(R.id.fragmentContainer)
-        binding.fabCreate.visibility = if (id == R.id.nav_home || id == R.id.nav_projects) android.view.View.VISIBLE else android.view.View.GONE
+        binding.fabCreate.visibility = if (id == R.id.nav_home) android.view.View.VISIBLE else android.view.View.GONE
         binding.fabCreate.contentDescription = if (id == R.id.nav_projects) "Create team" else "Create post"
         return true
     }

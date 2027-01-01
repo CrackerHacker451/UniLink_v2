@@ -1,0 +1,92 @@
+[
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "SKYVEX '27",
+    "city": "Online",
+    "virtual": true,
+    "start": "2026-12-15T13:00:00Z",
+    "end": "2027-01-09T18:30:00Z",
+    "closes": "2027-01-09T18:29:00Z",
+    "website": "https://skyvex.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "Incursion of Coders",
+    "city": "Ujjain, Madhya Pradesh",
+    "start": "2027-01-04T02:30:00Z",
+    "end": "2027-01-04T10:30:00Z",
+    "website": "https://incursion-of-coders-hackathon-hour.devfolio.co/"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "TecHacks 5.0",
+    "city": "Rajpura, Punjab",
+    "start": "2027-01-15T03:30:00Z",
+    "end": "2027-01-16T09:30:00Z",
+    "closes": "2026-12-31T18:29:00Z",
+    "website": "https://techacks05.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "Goa Buildathon ’27",
+    "city": "Goa",
+    "start": "2027-01-16T03:30:00Z",
+    "end": "2027-01-17T09:00:00Z",
+    "closes": "2026-12-31T18:29:00Z",
+    "website": "https://goa-buildathon.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "HACK 6.0",
+    "city": "Hamirpur, Himachal Pradesh",
+    "start": "2027-01-22T04:30:00Z",
+    "end": "2027-01-24T06:30:00Z",
+    "closes": "2027-01-03T18:29:00Z",
+    "website": "https://hack-1736.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "Hack Nexus 2027",
+    "city": "Nagpur, Maharashtra",
+    "start": "2027-01-24T03:30:00Z",
+    "end": "2027-01-24T11:30:00Z",
+    "closes": "2026-12-31T18:29:00Z",
+    "website": "https://hack-nexus.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "Innerve 11.0",
+    "city": "Pune, Maharashtra",
+    "start": "2027-01-29T04:30:00Z",
+    "end": "2027-01-30T04:30:00Z",
+    "closes": "2027-01-02T18:29:00Z",
+    "website": "https://innerve-11.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "HackCelerate '27",
+    "city": "Chennai, Tamil Nadu",
+    "start": "2027-01-29T04:30:00Z",
+    "end": "2027-01-30T04:30:00Z",
+    "closes": "2027-01-27T18:30:00Z",
+    "website": "https://hackcelerate27.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "Makeathon 9.0",
+    "city": "Patiala, Punjab",
+    "start": "2027-01-30T05:30:00Z",
+    "end": "2027-01-31T04:00:00Z",
+    "closes": "2027-01-05T18:29:00Z",
+    "website": "https://makeathon-9.devfolio.co/schedule"
+  },
+  {
+    "createdAt": "2027-01-01T00:00:00Z",
+    "name": "HACK.2027",
+    "city": "Chennai, Tamil Nadu",
+    "start": "2027-02-18T04:30:00Z",
+    "end": "2027-02-19T04:30:00Z",
+    "closes": "2027-01-19T18:30:00Z",
+    "website": "https://hack2027.devfolio.co/schedule"
+  }
+]

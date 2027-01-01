@@ -20,6 +20,9 @@ class CreateTeamActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityCreateTeamBinding
     private val projectRepository = ProjectRepository()
+    private val eventName by lazy {
+        intent.getStringExtra("hackathonName")?.trim()?.takeIf { it.length in 1..140 }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -31,6 +34,12 @@ class CreateTeamActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+
+        eventName?.let { name ->
+            binding.tvEventName.visibility = android.view.View.VISIBLE
+            binding.tvEventName.text = getString(R.string.team_for_event, name)
+            if (savedInstanceState == null) binding.etTags.setText("Hackathon")
+        }
 
         binding.btnAiSuggest.setOnClickListener {
             binding.btnAiSuggest.isEnabled = false
@@ -115,7 +124,8 @@ class CreateTeamActivity : AppCompatActivity() {
 
         showSelfieCheckTeamGate {
             binding.btnCreateTeam.isEnabled = false
-            projectRepository.createProject(title, description, skills, tags, maxTeamSize = teamSize) { success ->
+            projectRepository.createProject(title, description, skills, tags, maxTeamSize = teamSize, hackathonName = eventName) { success ->
+                if (isFinishing || isDestroyed) return@createProject
                 if (success) {
                     Toast.makeText(this, getString(R.string.team_created_success), Toast.LENGTH_SHORT).show()
                     finish()

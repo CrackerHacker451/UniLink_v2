@@ -1,267 +1,215 @@
 package com.example.unilink.fragments
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
-import androidx.recyclerview.widget.LinearLayoutManager
-import com.example.unilink.adapters.ProjectAdapter
-import com.example.unilink.databinding.FragmentProjectsBinding
-import com.example.unilink.models.Project
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.unilink.R
+import com.example.unilink.activities.CreateTeamActivity
+import com.example.unilink.activities.HackathonsHubActivity
+import com.example.unilink.activities.ProjectDetailsActivity
+import com.example.unilink.activities.TeamSquadsHubActivity
+import com.example.unilink.models.*
 import com.example.unilink.repository.ProjectRepository
-import com.example.unilink.repository.LiveFeedRepository
+import com.example.unilink.ui.*
+import com.example.unilink.utils.CampusLink
+import com.example.unilink.utils.ThemeUtils
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.awaitCancellation
 
 class ProjectsFragment : Fragment() {
-
-    private var _binding: FragmentProjectsBinding? = null
-    private val binding get() = _binding!!
-    private val projectRepository = ProjectRepository()
-
-    private var allProjects = listOf<Project>()
-    private var filteredProjects = listOf<Project>()
-    private var showingMyTeams = false
-    private var projectsListener: com.google.firebase.firestore.ListenerRegistration? = null
-    private lateinit var projectAdapter: ProjectAdapter
+    private val repository = ProjectRepository()
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _binding = FragmentProjectsBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
-            val topInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
-            val params = binding.tvProjectsTitle.layoutParams as? ViewGroup.MarginLayoutParams
-            if (params != null) {
-                params.topMargin = topInset + (12 * resources.displayMetrics.density).toInt()
-                binding.tvProjectsTitle.layoutParams = params
-            }
-            insets
-        }
-
-        binding.btnHackathons.setOnClickListener {
-            startActivity(Intent(requireContext(), com.example.unilink.activities.HackathonsHubActivity::class.java))
-        }
-        binding.btnTeamFormation.setOnClickListener {
-            startActivity(Intent(requireContext(), com.example.unilink.activities.TeamSquadsHubActivity::class.java))
-        }
-        binding.btnWebHub.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.example.unilink.utils.CampusLink.teamsWebUrl())))
-            } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(requireContext(), com.example.unilink.R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
-            }
-        }
-        binding.cardExploreHub.setOnClickListener {
-            showingMyTeams = false
-            binding.etSearchProjects.setText("")
-            binding.chipGroupCategories.check(binding.chipAll.id)
-            updateFilterButtons()
-            applyFilters()
-        }
-        setupRecyclerView()
-        setupFilters()
-        fetchProjects()
-
-        binding.btnLaunchTeam.setOnClickListener {
-            startActivity(Intent(context, com.example.unilink.activities.CreateTeamActivity::class.java))
-        }
-
-        binding.btnMyTeams.setOnClickListener {
-            showingMyTeams = !showingMyTeams
-            updateFilterButtons()
-            applyFilters()
-        }
-
-        arguments?.getString("search_query")?.let { query ->
-            binding.etSearchProjects.setText(query)
-            applyFilters()
-        }
-    }
-
-    private fun updateFilterButtons() {
-        if (_binding == null) return
-        binding.btnMyTeams.text = if (showingMyTeams) "👥 My Teams ✓" else "👥 My Teams"
-    }
-
-    private fun setupRecyclerView() {
-        projectAdapter = ProjectAdapter { project, action ->
-            handleProjectAction(project, action)
-        }
-        binding.rvProjects.apply {
-            layoutManager = LinearLayoutManager(requireContext())
-            adapter = projectAdapter
-            setHasFixedSize(true)
-        }
-    }
-
-    private fun setupFilters() {
-        binding.etSearchProjects.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyFilters()
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        binding.chipGroupCategories.setOnCheckedStateChangeListener { _, _ ->
-            applyFilters()
-        }
-    }
-
-    private fun applyFilters() {
-        if (_binding == null) return
-
-        val myUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-        val query = binding.etSearchProjects.text.toString().lowercase().trim()
-        val selectedChipId = binding.chipGroupCategories.checkedChipId
-
-        val category = when (selectedChipId) {
-            binding.chipAI.id -> "ai"
-            binding.chipDev.id -> "dev"
-            binding.chipDesign.id -> "design"
-            binding.chipResearch.id -> "research"
-            else -> ""
-        }
-
-        filteredProjects = allProjects.filter { project ->
-            val matchesOwnerOrMember = !showingMyTeams || (myUid != null && (project.ownerId == myUid || project.members.contains(myUid)))
-            val title = project.displayTitle.lowercase()
-            val description = project.description?.lowercase() ?: ""
-            val skills = project.effectiveSkills
-            val tags = project.tags.orEmpty()
-
-            val matchesQuery = query.isEmpty() ||
-                              title.contains(query) ||
-                              description.contains(query) ||
-                              project.hackathonName?.lowercase()?.contains(query) == true ||
-                              project.lookingFor?.lowercase()?.contains(query) == true ||
-                              project.ownerName?.lowercase()?.contains(query) == true ||
-                              skills.any { it.lowercase().contains(query) } ||
-                              tags.any { it.lowercase().contains(query) }
-
-            val matchesCategory = if (category.isEmpty()) true
-                                 else tags.any { it.lowercase().contains(category) } ||
-                                      title.contains(category)
-
-            matchesOwnerOrMember && matchesQuery && matchesCategory
-        }
-
-        updateAdapter()
-    }
-
-    private fun fetchProjects() {
-        showSkeleton(true)
-        projectsListener?.remove()
-        projectsListener = projectRepository.getAllProjects(
-            onError = { e ->
-                if (_binding != null) {
-                    showSkeleton(false)
-                    Toast.makeText(requireContext(), "Error loading projects: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            },
-            onResult = { projects ->
-                if (_binding == null) return@getAllProjects
-                showSkeleton(false)
-                allProjects = projects
-                binding.tvActiveProjectsCount.text = if (projects.isNotEmpty()) "✨ Explore (${projects.size})" else "✨ Explore Hub"
-                applyFilters()
-            }
-        )
-    }
-
-    private fun showSkeleton(show: Boolean) {
-        val currentContext = context ?: return
-        if (_binding == null) return
-
-        if (show) {
-            binding.rvProjects.visibility = View.GONE
-            binding.llSkeletonContainer.visibility = View.VISIBLE
-            try {
-                val shimmer = android.view.animation.AnimationUtils.loadAnimation(currentContext, com.example.unilink.R.anim.shimmer_alpha)
-                binding.llSkeletonContainer.startAnimation(shimmer)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        } else {
-            binding.llSkeletonContainer.clearAnimation()
-            binding.llSkeletonContainer.visibility = View.GONE
-            binding.rvProjects.visibility = View.VISIBLE
-        }
-    }
-
-    private fun updateAdapter() {
-        if (_binding == null) return
-        binding.tvEmptyState.visibility = if (filteredProjects.isEmpty()) View.VISIBLE else View.GONE
-        projectAdapter.submitList(filteredProjects)
-    }
-
-    private fun handleProjectAction(project: Project, action: String) {
-        val currentContext = context ?: return
-        when (action) {
-            "manage" -> showManageProjectDialog(project)
-            else -> {
-                val intent = Intent(currentContext, com.example.unilink.activities.ProjectDetailsActivity::class.java).apply {
-                    putExtra("projectId", project.projectId)
-                }
-                startActivity(intent)
-            }
-        }
-    }
-
-    private fun showManageProjectDialog(project: Project) {
-        val currentContext = context ?: return
-        if (!isAdded) return
-        val options = arrayOf(
-            "Open Project Details",
-            "Open on newtonslobby.com",
-            "Mark Completed",
-            "🚀 Boost (50 Coins)"
-        )
-        AlertDialog.Builder(currentContext)
-            .setTitle(project.displayTitle)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> startActivity(Intent(currentContext, com.example.unilink.activities.ProjectDetailsActivity::class.java).apply {
-                        putExtra("projectId", project.projectId)
-                    })
-                    1 -> {
-                        val url = runCatching { com.example.unilink.utils.CampusLink.teamWebUrl(project.projectId) }
-                            .getOrDefault(com.example.unilink.utils.CampusLink.teamsWebUrl())
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            Toast.makeText(requireContext(), com.example.unilink.R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    2 -> projectRepository.completeProject(project.projectId) { success ->
-                        if (success && isAdded) {
-                            Toast.makeText(requireContext(), "Project completed!", Toast.LENGTH_LONG).show()
-                            LiveFeedRepository().publishPulse("🎓 ${project.ownerName}'s team just completed their project: ${project.displayTitle}!")
-                        }
-                    }
-                    3 -> projectRepository.boostProject(project.projectId) { success ->
-                        if (!isAdded) return@boostProject
-                        if (success) Toast.makeText(requireContext(), "Project Boosted to Top!", Toast.LENGTH_SHORT).show()
-                        else Toast.makeText(requireContext(), "Failed to boost. Check UniCoins.", Toast.LENGTH_SHORT).show()
+        val scheme = unilinkComposeColorScheme(ThemeUtils.getSelectedTheme(requireContext()))
+        return ComposeView(requireContext()).apply {
+            id = R.id.projectBoard
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                MaterialTheme(colorScheme = scheme) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = scheme.background) {
+                        Board()
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
-    override fun onDestroyView() {
-        super.onDestroyView()
-        projectsListener?.remove()
-        _binding = null
+    @Composable
+    private fun Board() {
+        val viewer = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        var query by rememberSaveable { mutableStateOf(arguments?.getString("search_query").orEmpty()) }
+        var filter by rememberSaveable { mutableStateOf(TeamFilter.EXPLORE) }
+        var stack by rememberSaveable { mutableStateOf(StackFilter.ALL) }
+        var limit by rememberSaveable { mutableLongStateOf(50L) }
+        var retry by remember { mutableIntStateOf(0) }
+        var loading by remember { mutableStateOf(true) }
+        var failed by remember { mutableStateOf(false) }
+        var cached by remember { mutableStateOf(false) }
+        var more by remember { mutableStateOf(false) }
+        val mine = filter == TeamFilter.MINE
+        var projects by remember(viewer, mine) { mutableStateOf(emptyList<Project>()) }
+        val owner = viewLifecycleOwner
+        LaunchedEffect(owner, viewer, mine, limit, retry) {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                loading = true
+                failed = false
+                val listener = repository.getAllProjects(
+                    mine = mine, limit = limit,
+                    onPage = { hasMore, fromCache -> more = hasMore; cached = fromCache },
+                    onError = { projects = emptyList(); failed = true; loading = false; more = false },
+                    onResult = { projects = it; loading = false }
+                )
+                try { awaitCancellation() } finally { listener.remove() }
+            }
+        }
+        val now = remember(projects) { System.currentTimeMillis() }
+        val visible = remember(projects, viewer, filter, stack, query) {
+            discoverProjects(projects, viewer, filter, stack, query, now)
+        }
+        val colors = MaterialTheme.colorScheme
+        val shape = RoundedCornerShape(18.dp)
+        LazyColumn(
+            modifier = Modifier.statusBarsPadding().imePadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Projects", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Button(onClick = { startActivity(Intent(requireContext(), CreateTeamActivity::class.java)) },
+                        contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Add, null)
+                        Text("New team")
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth()
+                    .background(Brush.horizontalGradient(listOf(colors.primary.copy(alpha = .19f), colors.surfaceVariant)), shape)
+                    .clickable { startActivity(Intent(requireContext(), HackathonsHubActivity::class.java)) }
+                    .padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Default.EmojiEvents, null, tint = colors.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text("Hackathons", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("See dates, deadlines and teams", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+                }
+            }
+            item {
+                DiscoverySearch(query, "Search skills, teams or events") { query = it }
+                FilterStrip(TeamFilter.values().toList(), filter, { it.label }) { filter = it }
+                FilterStrip(StackFilter.values().toList(), stack, { it.label }) { stack = it }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${visible.size} results", Modifier.weight(1f), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge)
+                    TextButton(onClick = { startActivity(Intent(requireContext(), TeamSquadsHubActivity::class.java)) }) { Text("Squads") }
+                    TextButton(onClick = { openWeb() }) { Text("Web  ↗") }
+                }
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (cached && !failed) Text("Saved results · waiting for updates", color = colors.onSurfaceVariant)
+            }
+            if (failed) item {
+                DiscoveryMessage("Projects unavailable", "Check your connection and campus access.", "Retry") { retry++ }
+            } else if (!loading && visible.isEmpty()) item {
+                if (query.isNotBlank() || filter != TeamFilter.EXPLORE || stack != StackFilter.ALL) {
+                    DiscoveryMessage("No matching teams", "Try another skill or explore all projects.", "Clear filters") {
+                        query = ""
+                        stack = StackFilter.ALL
+                        filter = TeamFilter.EXPLORE
+                    }
+                } else DiscoveryMessage("No active projects here", "Start one with your classmates.", "Create team") {
+                    startActivity(Intent(requireContext(), CreateTeamActivity::class.java))
+                }
+            }
+            items(visible, key = { it.projectId }) { project ->
+                ProjectCard(project, viewer, now) {
+                    startActivity(Intent(requireContext(), ProjectDetailsActivity::class.java)
+                        .putExtra("projectId", project.projectId))
+                }
+            }
+            if (more && !loading) item {
+                OutlinedButton(onClick = { limit += 50 }, modifier = Modifier.fillMaxWidth()) { Text("Load more projects") }
+            }
+        }
+    }
+
+    private fun openWeb() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(CampusLink.teamsWebUrl())))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(requireContext(), R.string.shared_teams_browser_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+@Composable
+private fun ProjectCard(project: Project, viewer: String, now: Long, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val remaining = (project.effectiveMaxMembers - project.members.size).coerceAtLeast(0)
+    val membership = when {
+        viewer == project.ownerId -> "Team lead"
+        viewer in project.members -> "Joined"
+        remaining == 0 -> "Team full"
+        remaining == 1 -> "1 open spot"
+        else -> "$remaining open spots"
+    }
+    val skills = project.effectiveSkills.ifEmpty { project.tags.orEmpty() }
+    Surface(onClick = open, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(membership, Modifier.weight(1f), color = colors.primary, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge)
+                if ((project.boostUntil?.time ?: 0L) > now) Text("Boosted  ·  ", style = MaterialTheme.typography.labelMedium)
+                Text("${project.members.size} / ${project.effectiveMaxMembers} members",
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
+            Text(project.displayTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            project.hackathonName?.takeIf { it.isNotBlank() }?.let { Text(it, color = colors.primary) }
+            Text(project.description.orEmpty(), style = MaterialTheme.typography.bodyMedium, maxLines = 3,
+                color = colors.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
+            if (skills.isNotEmpty()) Text(skills.take(5).joinToString("   ·   "), style = MaterialTheme.typography.labelLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val progress = project.progress.coerceIn(0, 100)
+            if (progress > 0) LinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(listOfNotNull(project.ownerName, if (project.source == "newtonslobby") "Web" else null)
+                    .joinToString(" · "), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(if (viewer == project.ownerId) "Manage" else "View project", style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(start = 8.dp).size(18.dp))
+            }
+        }
     }
 }
