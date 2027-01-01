@@ -140,4 +140,23 @@
     <string name="project_delete_confirm">Delete</string>
     <string name="project_deleted">Project deleted</string>
     <string name="project_delete_failed">Could not delete project. Check your connection and ownership.</string>
+    <string name="hackathons_title">Hackathons</string>
+    <string name="hackathons_subtitle">Upcoming events, dossiers &amp; team formation</string>
+    <string name="hackathons_open_web">Open Hackathons on website</string>
+    <string name="hackathons_featured">Featured event</string>
+    <string name="hackathons_live_badge">Live</string>
+    <string name="hackathons_sync_live">%1$d live from Firestore · %2$d total upcoming</string>
+    <string name="hackathons_sync_fallback">Showing %1$d curated events · reconnect to refresh live updates</string>
+    <string name="hackathons_sync_error">Live events unavailable. Showing curated catalog. Tap to retry.</string>
+    <string name="hackathons_days_left">%1$d days left</string>
+    <string name="hackathons_ends_today">Ends today</string>
+    <string name="hackathons_view_dossier">Dossier</string>
+    <string name="hackathons_start_team">Start Team</string>
+    <string name="hackathons_open_portal">Official Portal</string>
+    <string name="hackathons_share">Share</string>
+    <string name="hackathons_clear_filters">Clear filters</string>
+    <string name="hackathons_empty_title">No hackathons match your filters</string>
+    <string name="hackathons_empty_subtitle">Try clearing filters or searching another stack or organizer.</string>
+    <string name="hackathons_portal_unavailable">No verified HTTPS link is available for this event.</string>
+    <string name="create_team_for_hackathon">Team for %1$s</string>
 </resources>

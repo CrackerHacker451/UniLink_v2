@@ -21,6 +21,7 @@ class ProjectRepository {
         skills: List<String>,
         tags: List<String> = emptyList(),
         maxTeamSize: Int = 4,
+        hackathonName: String? = null,
         onComplete: (Boolean) -> Unit
     ) {
         val user = auth.currentUser ?: return onComplete(false)
@@ -34,7 +35,7 @@ class ProjectRepository {
                 onComplete(false)
                 return
             }
-            project.set(mapOf(
+            val payload = hashMapOf<String, Any>(
                 "projectId" to project.id,
                 "title" to title,
                 "description" to description,
@@ -49,7 +50,12 @@ class ProjectRepository {
                 "chatGroupId" to project.id,
                 "source" to "unilink_app",
                 "createdAt" to FieldValue.serverTimestamp()
-            )).addOnSuccessListener {
+            )
+            val cleanHackathon = hackathonName?.trim()?.take(140)
+            if (!cleanHackathon.isNullOrEmpty()) {
+                payload["hackathonName"] = cleanHackathon
+            }
+            project.set(payload).addOnSuccessListener {
                 onComplete(true)
                 LiveFeedRepository().publishPulse("New project: '$title' is looking for teammates.")
             }.addOnFailureListener { onComplete(false) }

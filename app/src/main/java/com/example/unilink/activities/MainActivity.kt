@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         when (route) {
             "teams" -> startActivity(Intent(this, TeamSquadsHubActivity::class.java))
             "clubs" -> startActivity(Intent(this, ClubsActivity::class.java))
+            "hackathons" -> startActivity(Intent(this, HackathonsHubActivity::class.java))
             "notifications" -> startActivity(Intent(this, NotificationsActivity::class.java))
             "messages" -> openMainTab(R.id.nav_messages)
             else -> when {

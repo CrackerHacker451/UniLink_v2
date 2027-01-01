@@ -10,7 +10,7 @@ object CampusLink {
 
     fun parse(raw: String?): String? {
         if (raw == null || raw.length > 240) return null
-        if (raw in setOf("teams", "clubs", "messages", "notifications")) return raw
+        if (raw in setOf("teams", "clubs", "messages", "notifications", "hackathons")) return raw
         return raw.takeIf {
             (it.startsWith("team/") || it.startsWith("chat/") || it.startsWith("live/")) &&
                 teamId.matches(it.substringAfter('/'))
@@ -46,6 +46,8 @@ object CampusLink {
 
     fun teamsWebUrl(): String = "${WEB_BASE_URL}#teams"
 
+    fun hackathonsWebUrl(): String = "${WEB_BASE_URL}#hackathons"
+
     fun chatWebUrl(): String = "${WEB_BASE_URL}#chat"
 
     fun teamWebUrl(id: String): String {
@@ -58,6 +60,7 @@ object CampusLink {
         val route = parse(raw) ?: return null
         return when {
             route == "teams" -> teamsWebUrl()
+            route == "hackathons" -> hackathonsWebUrl()
             route == "messages" -> chatWebUrl()
             route == "clubs" -> homeWebUrl()
             route.startsWith("team/") -> teamWebUrl(route.removePrefix("team/"))

@@ -20,6 +20,7 @@ class CreateTeamActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityCreateTeamBinding
     private val projectRepository = ProjectRepository()
+    private var prefillHackathonName: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -31,6 +32,20 @@ class CreateTeamActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+
+        prefillHackathonName = intent.getStringExtra("hackathonName")?.trim()?.takeIf { it.isNotEmpty() }?.take(140)
+        if (savedInstanceState == null && prefillHackathonName != null) {
+            binding.toolbar.subtitle = getString(R.string.create_team_for_hackathon, prefillHackathonName)
+            if (binding.etTags.text.isNullOrBlank()) {
+                binding.etTags.setText("hackathon")
+            }
+            val suggestedSkills = intent.getStringExtra("suggestedSkills")?.trim()
+            if (!suggestedSkills.isNullOrEmpty() && binding.etRequiredSkills.text.isNullOrBlank()) {
+                binding.etRequiredSkills.setText(suggestedSkills)
+            }
+        } else if (prefillHackathonName != null) {
+            binding.toolbar.subtitle = getString(R.string.create_team_for_hackathon, prefillHackathonName)
+        }
 
         binding.btnAiSuggest.setOnClickListener {
             binding.btnAiSuggest.isEnabled = false
@@ -115,7 +130,14 @@ class CreateTeamActivity : AppCompatActivity() {
 
         showSelfieCheckTeamGate {
             binding.btnCreateTeam.isEnabled = false
-            projectRepository.createProject(title, description, skills, tags, maxTeamSize = teamSize) { success ->
+            projectRepository.createProject(
+                title = title,
+                description = description,
+                skills = skills,
+                tags = tags,
+                maxTeamSize = teamSize,
+                hackathonName = prefillHackathonName
+            ) { success ->
                 if (success) {
                     Toast.makeText(this, getString(R.string.team_created_success), Toast.LENGTH_SHORT).show()
                     finish()
