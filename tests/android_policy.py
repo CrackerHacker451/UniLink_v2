@@ -31,6 +31,17 @@ class AndroidPolicy(unittest.TestCase):
                 self.assertEqual(domains, {'root', 'file', 'database', 'sharedpref', 'external',
                                            'device_root', 'device_file', 'device_database', 'device_sharedpref'})
 
+    def test_transport_and_data_minimisation(self):
+        self.assertEqual(APP.get(ANDROID + 'usesCleartextTraffic'), 'false')
+        metadata = {m.get(ANDROID + 'name'): m.get(ANDROID + 'value') for m in APP.findall('meta-data')}
+        for key in ('firebase_analytics_collection_enabled', 'firebase_crashlytics_collection_enabled'):
+            self.assertEqual(metadata.get(key), 'false')
+        manifest = ElementTree.parse(MAIN / 'AndroidManifest.xml')
+        permissions = {p.get(ANDROID + 'name').split('.')[-1] for p in manifest.findall('uses-permission')}
+        self.assertFalse(permissions & {'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION',
+                                      'READ_EXTERNAL_STORAGE', 'READ_MEDIA_AUDIO',
+                                      'READ_MEDIA_IMAGES', 'READ_MEDIA_VIDEO'})
+
     def test_internal_hubs_are_private(self):
         activities = {a.get(ANDROID + 'name'): a for a in APP.findall('activity')}
         for name in ('HackathonsHubActivity', 'TeamSquadsHubActivity'):

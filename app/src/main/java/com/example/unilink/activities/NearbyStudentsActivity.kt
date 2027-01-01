@@ -1,6 +1,5 @@
 package com.example.unilink.activities
 
-import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -8,7 +7,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -21,7 +19,6 @@ import com.example.unilink.models.User
 import com.example.unilink.repository.UserRepository
 import com.example.unilink.utils.HapticUtils
 import com.example.unilink.utils.ImageLoaderUtils
-import com.example.unilink.utils.LocationHelper
 import com.example.unilink.utils.ThemeUtils
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
@@ -32,18 +29,6 @@ class NearbyStudentsActivity : AppCompatActivity() {
     private lateinit var adapter: StudentGridAdapter
     private var allUsersList: List<User> = emptyList()
     private var selectedFilter: String = "All"
-
-    private val locationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) {
-            updateLivePresenceLocation()
-        } else {
-            performRadarSearch()
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeUtils.applyTheme(this)
@@ -61,11 +46,11 @@ class NearbyStudentsActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setDisplayShowTitleEnabled(true)
-        binding.toolbar.title = "Live Discovery Radar 📡"
+        binding.toolbar.title = "Campus discovery"
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         setupRecyclerView()
-        checkLocationPermissionAndUpdate()
+        performRadarSearch()
 
         binding.cardRadar.setOnClickListener {
             HapticUtils.playSelection(it)
@@ -74,28 +59,6 @@ class NearbyStudentsActivity : AppCompatActivity() {
 
         binding.btnGlobalSearch.setOnClickListener {
             HapticUtils.playSelection(it)
-            performRadarSearch()
-        }
-    }
-
-    private fun checkLocationPermissionAndUpdate() {
-        if (LocationHelper.hasLocationPermission(this)) {
-            updateLivePresenceLocation()
-        } else {
-            locationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
-        }
-    }
-
-    private fun updateLivePresenceLocation() {
-        LocationHelper.getLastLocation(this) { lat: Double?, lng: Double?, city: String?, state: String? ->
-            if (lat != null && lng != null) {
-                userRepository.updateUserLocation(lat, lng, city, state)
-            }
             performRadarSearch()
         }
     }
@@ -114,28 +77,16 @@ class NearbyStudentsActivity : AppCompatActivity() {
 
     private fun performRadarSearch() {
         binding.viewRadarScan.visibility = View.VISIBLE
-        binding.tvStatus.text = "Scanning campus presence..."
-        binding.tvSubStatus.text = "Live presence active"
+        binding.tvStatus.text = "Loading student profiles…"
+        binding.tvSubStatus.text = "Uses shared profiles only"
 
-        userRepository.getNearbyUsers { nearbyPairs ->
-            if (isFinishing || isDestroyed) return@getNearbyUsers
-            val me = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-            val students = nearbyPairs.map { pair ->
-                val u = pair.first
-                u.distanceKm = pair.second
-                u
-            }.filter { it.uid.isNotBlank() && it.uid != me }
-
-            if (students.isNotEmpty()) {
-                allUsersList = students
-                applyFilter(selectedFilter)
-            } else {
-                userRepository.getAllUsers { allUsers ->
-                    if (isFinishing || isDestroyed) return@getAllUsers
-                    allUsersList = allUsers.filter { it.uid.isNotBlank() && it.uid != me }
-                    applyFilter(selectedFilter)
-                }
-            }
+        val viewer = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: return
+        userRepository.getAllUsers { users ->
+            if (isFinishing || isDestroyed ||
+                com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != viewer) return@getAllUsers
+            allUsersList = users.filter { it.uid != viewer && !it.isIncognito && viewer !in it.blockedUsers }
+                .map { it.copy(distanceKm = null) }
+            applyFilter(selectedFilter)
         }
     }
 
@@ -148,7 +99,7 @@ class NearbyStudentsActivity : AppCompatActivity() {
             else -> allUsersList
         }
 
-        binding.tvStatus.text = "Active Radar (${filtered.size} builders)"
+        binding.tvStatus.text = "Campus (${filtered.size} builders)"
         binding.tvSubStatus.text = "Tap any builder to connect"
         binding.llEmptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         binding.tvEmpty.text = if (filtered.isEmpty()) "No students found for '$filter'. Try another filter!" else ""

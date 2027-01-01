@@ -50,7 +50,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.get('humanVerified', false) == true;
     }
 
-    // Core authentication: any signed in user can access core app features (Login, Chat, Projects, Profile).
+    // All student features require the email-bound sign-in claim.
     function isAuthenticated() {
       return isSignedIn();
     }
@@ -175,6 +175,7 @@ service cloud.firestore {
                        request.resource.data.uid == userId &&
                        (isAdmin() || request.resource.data.email == request.auth.token.email) &&
                        request.resource.data.get('latitude',null) == null && request.resource.data.get('longitude',null) == null &&
+                       request.resource.data.get('fcmToken', null) == null && request.resource.data.get('phoneNumber', null) == null &&
                        !request.resource.data.keys().hasAny(worldFields()) &&
                        hasRequiredFields(['uid', 'name', 'username', 'email', 'userType', 'isOnline', 'uniCoins', 'createdAt']) &&
                        isValidUserData(request.resource.data) &&
@@ -185,6 +186,8 @@ service cloud.firestore {
       allow update: if (isOwner(userId) || isAdmin()) &&
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(worldFields()) &&
                        isValidUserData(request.resource.data) &&
+                       (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['fcmToken','phoneNumber']) ||
+                         (request.resource.data.get('fcmToken',null) == null && request.resource.data.get('phoneNumber',null) == null)) &&
                        uidNotModified() &&
                        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) || isAdmin()) &&
                        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['latitude','longitude']) ||
@@ -478,7 +481,7 @@ service cloud.firestore {
     }
 
     match /hackathon_teams/{teamId} {
-      allow read, create, update, delete: if isAuthenticated();
+      allow read: if isAuthenticated();
     }
 
     match /teams/{teamId} {

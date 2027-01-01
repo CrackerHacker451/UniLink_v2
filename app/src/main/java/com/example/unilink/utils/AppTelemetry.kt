@@ -12,7 +12,6 @@ object AppTelemetry {
 
     fun logEvent(eventName: String, params: Map<String, Any> = emptyMap()) {
         try {
-            Log.d(TAG, "Event: $eventName | Params: $params")
             val bundle = Bundle()
             params.forEach { (key, value) ->
                 when (value) {
@@ -26,13 +25,12 @@ object AppTelemetry {
             }
             FirebaseAnalytics.getInstance(UniLinkApp.instance).logEvent(eventName, bundle)
         } catch (e: Exception) {
-            Log.w(TAG, "Telemetry log failed: ${e.message}")
+            Log.w(TAG, "Telemetry unavailable")
         }
     }
 
     fun recordError(throwable: Throwable, reason: String? = null) {
         try {
-            Log.e(TAG, "Error [$reason]: ${throwable.message}", throwable)
             reason?.let { FirebaseCrashlytics.getInstance().setCustomKey("error_reason", it) }
             FirebaseCrashlytics.getInstance().recordException(throwable)
         } catch (_: Exception) {}
@@ -41,7 +39,6 @@ object AppTelemetry {
     fun logSecurityAudit(action: String, targetUid: String? = null) {
         logEvent("security_audit", mapOf(
             "action" to action,
-            "targetUid" to (targetUid ?: "none"),
             "environment" to AppEnvironment.current.name
         ))
     }

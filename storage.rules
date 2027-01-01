@@ -1,68 +1,77 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-
     function student() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.email_verified == true &&
+        request.auth.token.email is string && request.auth.token.email.size() > 0 &&
+        request.auth.token.nstEmail == request.auth.token.email;
+    }
+    function owner(uid) {
+      return student() && request.auth.uid == uid;
+    }
+    function upload(mime, mb) {
+      return request.resource.size > 0 && request.resource.size <= mb * 1024 * 1024 &&
+        request.resource.contentType.matches(mime);
+    }
+    function photo() {
+      return upload('image/(jpeg|png|webp)', 8);
+    }
+    function projectMember(id) {
+      let project = firestore.get(/databases/(default)/documents/projects/$(id)).data;
+      return project.members is list && request.auth.uid in project.members;
+    }
+    function projectLead(id, uid) {
+      return owner(uid) &&
+        firestore.get(/databases/(default)/documents/projects/$(id)).data.ownerId == uid;
+    }
+    function chatMember(id) {
+      let chat = firestore.get(/databases/(default)/documents/chats/$(id)).data;
+      return chat.participants is list && request.auth.uid in chat.participants;
     }
 
-    function isAuthenticated() {
-      return request.auth != null;
+    match /profile_images/{uid}/{file} {
+      allow get: if owner(uid) || (student() && request.auth.token.humanVerified == true);
+      allow create, update: if owner(uid) && photo();
+      allow delete: if owner(uid);
     }
+    match /post_images/{uid}/{file} {
+      allow get: if student();
+      allow create: if owner(uid) && photo();
+      allow delete: if owner(uid);
+    }
+    match /vault_files/{uid}/{file} {
+      allow get: if student();
+      allow create: if owner(uid) && upload('application/pdf', 50);
+      allow delete: if owner(uid);
+    }
+    // Legacy flat paths have no trustworthy uploader identity.
+    match /post_images/{file} { allow get: if student(); }
+    match /vault_files/{file} { allow get: if student(); }
 
-    function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+    match /teams/{team}/attachments/{uid}/{file} {
+      allow get: if student() && projectMember(team);
+      allow create: if owner(uid) && projectMember(team) && photo();
+      allow delete: if owner(uid) && projectMember(team);
     }
-
-    function isImage() {
-      return request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/octet-stream';
+    match /teams/{team}/banner/{uid}/cover.jpg {
+      allow get: if student() && projectMember(team) &&
+        firestore.get(/databases/(default)/documents/projects/$(team)).data.ownerId == uid;
+      allow create, update: if projectLead(team, uid) && photo();
+      allow delete: if projectLead(team, uid);
     }
-
-    function isPdf() {
-      return request.resource.contentType == 'application/pdf';
+    match /chat_media/{chat}/{file} {
+      allow get: if student() && chatMember(chat);
+      allow create: if student() && chatMember(chat) && photo();
     }
-
-    function isUnderSize(maxMegabytes) {
-      return request.resource.size < maxMegabytes * 1024 * 1024;
+    match /dare_media/{uid}/{file} {
+      allow get: if student();
+      allow create: if owner(uid) && (photo() || upload('video/(mp4|quicktime|webm)', 100));
+      allow delete: if owner(uid);
     }
-
-    // User Profile Pictures & Banners (15MB Image Limit)
-    match /profile_images/{userId}/{allPaths=**} {
-      allow read: if isAuthenticated();
-      allow create, update, delete: if isOwner(userId) || isAuthenticated();
-    }
-
-    // Feed Posts Media (25MB Image Limit)
-    match /post_images/{ownerId}/{allPaths=**} {
-      allow read: if isAuthenticated();
-      allow create, update, delete: if isAuthenticated();
-    }
-    match /post_images/{legacyFile} {
-      allow read, write: if isAuthenticated();
-    }
-
-    // Vault Resource Attachments (50MB PDF/Image Limit)
-    match /vault_files/{ownerId}/{allPaths=**} {
-      allow read: if isAuthenticated();
-      allow create, update, delete: if isAuthenticated();
-    }
-    match /vault_files/{legacyFile} { allow read, write: if isAuthenticated(); }
-
-    match /teams/{teamId}/attachments/{ownerId}/{fileId} {
-      allow read, write: if isAuthenticated();
-    }
-    match /teams/{teamId}/banner/{ownerId}/{fileId} {
-      allow read, write: if isAuthenticated();
-    }
-    match /dare_media/{ownerId}/{fileId} {
-      allow read, write: if isAuthenticated();
-    }
-    match /daredrop-entries/{uid}/{dareId}/{entryId} {
-      allow read, write: if isAuthenticated();
-    }
-
-    match /chat_media/{chatId}/{allPaths=**} {
-      allow read, write: if isAuthenticated();
+    match /daredrop-entries/{uid}/{dare}/{entry} {
+      allow get: if student();
+      allow create: if owner(uid) && (photo() || upload('video/(mp4|quicktime|webm)', 100));
+      allow delete: if owner(uid);
     }
   }
 }

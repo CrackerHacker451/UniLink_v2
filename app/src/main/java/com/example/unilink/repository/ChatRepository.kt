@@ -69,7 +69,7 @@ class ChatRepository {
         } else ""
 
         if (!isGroup && finalReceiverId.isEmpty()) {
-            Log.e("ChatRepo", "Send failed: Could not determine receiverId for chatId $chatId")
+            Log.e("ChatRepo", "Send failed: recipient unavailable")
             onComplete(false)
             return
         }
@@ -170,7 +170,7 @@ class ChatRepository {
         val batch = db.batch()
         batch.set(chatRoomRef, mapOf(
             "chatId" to chatId,
-            "lastMessage" to "📊 Poll: $question",
+            "lastMessage" to "Poll",
             "lastTimestamp" to FieldValue.serverTimestamp(),
             "isGroup" to true
         ), SetOptions.merge())

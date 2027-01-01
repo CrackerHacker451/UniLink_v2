@@ -1,27 +1,43 @@
 package com.example.unilink.activities
 
-import com.example.unilink.utils.StudentEmailValidator
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 
-// Re-check the signed token after process death. Rules also check it on every request.
 internal object StudentSession {
     private var accepted: FirebaseUser? = null
-    fun allows(user: FirebaseUser?) = user != null && (user === accepted || accepted?.uid == user.uid) && (user.isEmailVerified || StudentEmailValidator.isStudentEmail(user.email))
+    private var acceptedEmail: String? = null
+    private var generation = 0L
+
     enum class Status { APPROVED, TOKEN_ERROR, UNVERIFIED, MISSING_ENROLLMENT }
-    fun verify(user: FirebaseUser, done: (Status) -> Unit) {
+
+    fun allows(user: FirebaseUser?) =
+        user != null && accepted === user && acceptedEmail != null && user.email == acceptedEmail
+
+    fun clear() {
+        generation++
         accepted = null
+        acceptedEmail = null
+    }
+
+    // Match the email-bound session claim issued by functions/index.js.
+    fun evaluate(email: String?, claims: Map<String, Any>?): Status = when {
+        claims == null -> Status.TOKEN_ERROR
+        email.isNullOrBlank() || claims["email_verified"] != true || claims["email"] != email ->
+            Status.UNVERIFIED
+        claims["nstEmail"] != email -> Status.MISSING_ENROLLMENT
+        else -> Status.APPROVED
+    }
+
+    fun verify(user: FirebaseUser, done: (Status) -> Unit) {
+        clear()
+        val attempt = generation
         user.getIdToken(true).addOnCompleteListener { result ->
-            val claims = if (result.isSuccessful) result.result?.claims else null
-            val isVerifiedEmail = user.isEmailVerified || claims?.get("email_verified") == true || StudentEmailValidator.isStudentEmail(user.email)
-            val hasValidRosterClaim = claims?.get("nstEmail") == user.email
-            val isValidCampusDomain = StudentEmailValidator.isStudentEmail(user.email)
-            val status = when {
-                claims == null && !result.isSuccessful -> Status.TOKEN_ERROR
-                !isVerifiedEmail || user.email.isNullOrBlank() -> Status.UNVERIFIED
-                !hasValidRosterClaim && !isValidCampusDomain -> Status.MISSING_ENROLLMENT
-                else -> Status.APPROVED
+            if (generation != attempt || FirebaseAuth.getInstance().currentUser !== user) return@addOnCompleteListener
+            val status = evaluate(user.email, if (result.isSuccessful) result.result.claims else null)
+            if (status == Status.APPROVED) {
+                accepted = user
+                acceptedEmail = user.email
             }
-            if (status == Status.APPROVED) accepted = user
             done(status)
         }
     }

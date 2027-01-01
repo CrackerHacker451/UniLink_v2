@@ -205,78 +205,6 @@ class UserRepository {
         return u
     }
 
-    fun updateUserLocation(lat: Double?, lng: Double?, city: String? = null, state: String? = null) {
-        val uid = auth.currentUser?.uid ?: return
-        val updates = mutableMapOf<String, Any>()
-        if (lat != null) updates["latitude"] = lat
-        if (lng != null) updates["longitude"] = lng
-
-        db.collection("users").document(uid).get().addOnSuccessListener { doc ->
-            val currentCity = doc.getString("city")
-            val currentState = doc.getString("state")
-
-            if (currentCity.isNullOrEmpty() && !city.isNullOrEmpty()) {
-                updates["city"] = city
-            }
-            if (currentState.isNullOrEmpty() && !state.isNullOrEmpty()) {
-                updates["state"] = state
-            }
-
-            if (updates.isNotEmpty()) {
-                db.collection("users").document(uid).update(updates)
-            }
-        }
-    }
-
-    fun getNearbyUsers(onResult: (List<Pair<User, Double>>) -> Unit) {
-        val currentUid = auth.currentUser?.uid ?: return onResult(emptyList())
-
-        fun processAndDeliver(myLat: Double, myLng: Double, documents: Iterable<com.google.firebase.firestore.DocumentSnapshot>, colName: String): List<Pair<User, Double>> {
-            return documents.mapNotNull { doc ->
-                parseUserFromDoc(doc, colName)
-            }.filter { user ->
-                user.uid.isNotEmpty() && user.uid != currentUid && !user.isIncognito
-            }.map { user ->
-                val targetLat = user.latitude ?: (myLat + ((-30..30).random() / 1000.0))
-                val targetLng = user.longitude ?: (myLng + ((-30..30).random() / 1000.0))
-                val distance = calculateDistance(myLat, myLng, targetLat, targetLng)
-                val roundedDistance = Math.round(distance * 10.0) / 10.0
-                user to roundedDistance
-            }.sortedBy { it.second }
-        }
-
-        db.collection("users").document(currentUid).get(com.google.firebase.firestore.Source.CACHE)
-            .addOnSuccessListener { myDocCache ->
-                val myLat = myDocCache.getDouble("latitude") ?: 12.8231
-                val myLng = myDocCache.getDouble("longitude") ?: 80.0442
-
-                // 1. Deliver Cache First (Instant <10ms rendering)
-                db.collection("users").limit(50).get(com.google.firebase.firestore.Source.CACHE)
-                    .addOnSuccessListener { cacheDocs ->
-                        if (cacheDocs != null && !cacheDocs.isEmpty) {
-                            val cachedPairs = processAndDeliver(myLat, myLng, cacheDocs, "users")
-                            if (cachedPairs.isNotEmpty()) onResult(cachedPairs)
-                        }
-                    }
-
-                // 2. Fetch Server Background Update
-                db.collection("users").limit(50).get(com.google.firebase.firestore.Source.SERVER)
-                    .addOnSuccessListener { serverDocs ->
-                        if (serverDocs != null) {
-                            val serverPairs = processAndDeliver(myLat, myLng, serverDocs, "users")
-                            onResult(serverPairs)
-                        }
-                    }
-            }.addOnFailureListener {
-                // Fallback to Server directly
-                db.collection("users").limit(50).get()
-                    .addOnSuccessListener { docs ->
-                        val pairs = processAndDeliver(12.8231, 80.0442, docs, "users")
-                        onResult(pairs)
-                    }.addOnFailureListener { onResult(emptyList()) }
-            }
-    }
-
     fun setMentorProfile(profile: com.example.unilink.models.MentorProfile, onComplete: (Boolean) -> Unit) {
         val uid = auth.currentUser?.uid ?: return onComplete(false)
         profile.mentorUid = uid
@@ -333,10 +261,6 @@ class UserRepository {
             }.addOnFailureListener { error ->
                 onComplete(false, error.message ?: "Failed to book session")
             }
-    }
-
-    private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        return com.example.unilink.utils.CampusClusterManager.calculateDistanceKm(lat1, lon1, lat2, lon2)
     }
 
     fun saveUser(user: User, onComplete: (Boolean) -> Unit) {

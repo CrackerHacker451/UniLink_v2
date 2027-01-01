@@ -109,3 +109,12 @@ test('project photos use one message ID across both paths without a download URL
   }
   await assertSucceeds(batch.commit());
 });
+
+test('teams can name an event without publishing an official listing', async () => {
+  const db = account('organizer');
+  await assertSucceeds(setDoc(project(db, 'event-team'), {
+    ...details('event-team','organizer','unilink_app'), hackathonName:'Build Day'
+  }));
+  await assertFails(setDoc(doc(db,'hackathon_teams','generated'),{title:'AI suggestion'}));
+  await assertFails(setDoc(doc(db,'campusEvents','generated'),{title:'Unreviewed',published:true}));
+});
