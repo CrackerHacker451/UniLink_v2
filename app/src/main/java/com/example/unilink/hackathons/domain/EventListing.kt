@@ -21,7 +21,12 @@ internal data class EventListing(
     val closes: Long? = null,
     val online: Boolean = false,
     val india: Boolean = false,
-    val added: Long? = null
+    val added: Long? = null,
+    val organizer: String? = null,
+    val teamSize: String? = null,
+    val summary: String? = null,
+    val guide: String? = null,
+    val checked: String? = null
 ) {
     val key get() = title.trim().lowercase(Locale.ROOT) + "|" + start
 
@@ -57,7 +62,7 @@ internal fun listings(events: List<EventListing>, now: Long, filter: EventFilter
             EventFilter.ONLINE -> it.online
             EventFilter.CAMPUS -> it.source == EventSource.CAMPUS
             EventFilter.LATEST -> it.added != null && it.added <= now
-        } && listOf(it.title, it.place, it.source.label).any { field -> field.contains(needle, ignoreCase = true) }
+        } && listOfNotNull(it.title, it.place, it.source.label, it.organizer, it.summary).any { field -> field.contains(needle, ignoreCase = true) }
     }
     return when (filter) {
         EventFilter.LATEST -> active.sortedByDescending { it.added }
@@ -69,6 +74,9 @@ internal fun listings(events: List<EventListing>, now: Long, filter: EventFilter
 
 private fun JsonObject.string(key: String) = get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
     ?.asString?.trim()?.takeIf { it.isNotBlank() }
+private fun JsonObject.detail(key: String) = string(key)?.takeIf { value ->
+    value.length <= 480 && value.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
+}
 private fun JsonObject.flag(key: String) = get(key)?.let { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean } == true
 
 // API 24 supports SimpleDateFormat. Use separate, strict UTC parsers per feed.
@@ -106,7 +114,12 @@ internal fun parseListings(json: String, source: EventSource, added: Long? = nul
                 closes = data.string("closes")?.let(::instant),
                 online = virtual || hybrid,
                 india = india,
-                added = data.string("createdAt")?.let(::instant) ?: added
+                added = data.string("createdAt")?.let(::instant) ?: added,
+                organizer = data.detail("organizer"),
+                teamSize = data.detail("teamSize"),
+                summary = data.detail("summary") ?: data.detail("description"),
+                guide = data.detail("guide"),
+                checked = data.detail("checked")
             ).takeIf { it.valid() }
         }.getOrNull()
     }
