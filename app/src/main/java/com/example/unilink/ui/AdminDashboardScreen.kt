@@ -191,9 +191,11 @@ private data class AdminConfirmation(val title: String, val description: String,
                             item { AdminLink("Campus clubs", "Review applications, access control and reports", Icons.Default.Groups) {
                                 context.startActivity(Intent(context, ClubsActivity::class.java).putExtra("adminMode", true))
                             } }
+                            item { AdminLink("Product analytics", "Daily and weekly feature activity", Icons.Default.BarChart) { section = "Analytics" } }
                             item { AdminLink("Audit history", "Latest 50 recorded admin actions", Icons.Default.History) { section = "Logs" } }
                             item { AdminLink("App settings", "Maintenance, announcements and releases", Icons.Default.Settings) { section = "Settings" } }
                         }
+                        "Analytics" -> item { ProductAnalyticsPanel(refresh) { refresh++ } }
                         "Users" -> {
                             item {
                                 Text("Account management", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

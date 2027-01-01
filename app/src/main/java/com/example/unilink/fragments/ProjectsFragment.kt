@@ -43,6 +43,8 @@ import com.example.unilink.repository.ProjectRepository
 import com.example.unilink.ui.*
 import com.example.unilink.utils.CampusLink
 import com.example.unilink.utils.ThemeUtils
+import com.example.unilink.utils.ProductAnalytics
+import com.example.unilink.utils.ProductAnalytics.Event
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.awaitCancellation
 
@@ -106,7 +108,7 @@ class ProjectsFragment : Fragment() {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Projects", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Button(onClick = { startActivity(Intent(requireContext(), CreateTeamActivity::class.java)) },
+                    Button(onClick = { ProductAnalytics.record(Event.CREATE_TEAM_OPEN); startActivity(Intent(requireContext(), CreateTeamActivity::class.java)) },
                         contentPadding = PaddingValues(horizontal = 14.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.Default.Add, null)
                         Text("New team")
@@ -116,7 +118,7 @@ class ProjectsFragment : Fragment() {
             item {
                 Row(Modifier.fillMaxWidth()
                     .background(Brush.horizontalGradient(listOf(colors.primary.copy(alpha = .19f), colors.surfaceVariant)), shape)
-                    .clickable { startActivity(Intent(requireContext(), HackathonsHubActivity::class.java)) }
+                    .clickable { ProductAnalytics.record(Event.HACKATHONS_OPEN); startActivity(Intent(requireContext(), HackathonsHubActivity::class.java)) }
                     .padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Default.EmojiEvents, null, tint = colors.primary)
@@ -129,12 +131,12 @@ class ProjectsFragment : Fragment() {
             }
             item {
                 DiscoverySearch(query, "Search skills, teams or events") { query = it }
-                FilterStrip(TeamFilter.values().toList(), filter, { it.label }) { filter = it }
-                FilterStrip(StackFilter.values().toList(), stack, { it.label }) { stack = it }
+                FilterStrip(TeamFilter.values().toList(), filter, { it.label }) { if (filter != it) ProductAnalytics.record(Event.PROJECT_FILTER); filter = it }
+                FilterStrip(StackFilter.values().toList(), stack, { it.label }) { if (stack != it) ProductAnalytics.record(Event.PROJECT_FILTER); stack = it }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${visible.size} results", Modifier.weight(1f), color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge)
-                    TextButton(onClick = { startActivity(Intent(requireContext(), TeamSquadsHubActivity::class.java)) }) { Text("Squads") }
+                    TextButton(onClick = { ProductAnalytics.record(Event.SQUADS_OPEN); startActivity(Intent(requireContext(), TeamSquadsHubActivity::class.java)) }) { Text("Squads") }
                     TextButton(onClick = { openWeb() }) { Text("Web  ↗") }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -150,11 +152,13 @@ class ProjectsFragment : Fragment() {
                         filter = TeamFilter.EXPLORE
                     }
                 } else DiscoveryMessage("No active projects here", "Start one with your classmates.", "Create team") {
+                    ProductAnalytics.record(Event.CREATE_TEAM_OPEN)
                     startActivity(Intent(requireContext(), CreateTeamActivity::class.java))
                 }
             }
             items(visible, key = { it.projectId }) { project ->
                 ProjectCard(project, viewer, now) {
+                    ProductAnalytics.record(Event.PROJECT_DETAIL_OPEN)
                     startActivity(Intent(requireContext(), ProjectDetailsActivity::class.java)
                         .putExtra("projectId", project.projectId))
                 }
