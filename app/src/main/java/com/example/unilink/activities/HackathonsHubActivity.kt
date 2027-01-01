@@ -158,7 +158,7 @@ private fun EventBoard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                DiscoverySearch(query, "Search events or cities") { query = it }
+                DiscoverySearch(query, "Search events, topics or cities") { query = it }
                 FilterStrip(EventFilter.values().toList(), filter, { it.label }) { if (filter != it) ProductAnalytics.record(Event.HACKATHON_FILTER); filter = it }
                 Text("${visible.size} events   ·   Times in IST", color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge)
@@ -219,9 +219,29 @@ private fun EventCard(event: EventListing, now: Long, onLink: (String) -> Unit, 
             if (event.source == EventSource.CLUB) Text(
                 "Hack Club focuses on high school events. Check age limits.",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            var expanded by rememberSaveable(event.key) { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Hide guide" else "Details and preparation guide")
+            }
+            if (expanded) {
+                event.organizer?.let { Text(it, fontWeight = FontWeight.Bold) }
+                event.summary?.let { Text(it) }
+                Text("Team size · " + (event.teamSize ?: "Check organizer rules"))
+                event.checked?.let { Text("Last checked · $it", style = MaterialTheme.typography.bodySmall) }
+                Text("Your next steps", fontWeight = FontWeight.Bold)
+                Text(when {
+                    deadline != null && deadline <= now -> "Registration has closed. If accepted, check your confirmation and submission time."
+                    deadline != null && deadline - now <= 86_400_000L -> "Less than a day left. Check age, student status and fees, then submit the application before polishing your demo."
+                    else -> "Confirm the deadline, age limits, fees and team rules. Joining a team here does not register you."
+                })
+                Text(event.guide ?: if (event.online)
+                    "Check the meeting link and timezone. Test screen sharing and record a backup demo."
+                    else "Confirm venue and travel after acceptance. Test your demo without Wi-Fi.")
+                Text("Before submitting, check the judging rubric and test your project link in a signed-out browser.")
+            }
             event.website?.let { url ->
                 TextButton(onClick = { onLink(url) }, contentPadding = PaddingValues(0.dp)) {
-                    Text("Event details  ↗")
+                    Text("Organizer website  ↗")
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
