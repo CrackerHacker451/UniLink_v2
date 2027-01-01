@@ -3,19 +3,22 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     function student() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.get('email_verified',false) == true &&
+        request.auth.token.get('nstEmail','') != '' && request.auth.token.nstEmail == request.auth.token.get('email','');
     }
 
+    // HUMAN GATE: only users whose token carries the server-issued `humanVerified` claim.
     function isAuthenticated() {
-      return request.auth != null;
+      return student() && request.auth.token.get('humanVerified', false) == true;
     }
 
+    // Owners may upload their own profile picture while finishing sign-up (before verification).
     function isOwner(userId) {
-      return request.auth != null && request.auth.uid == userId;
+      return student() && request.auth.uid == userId;
     }
 
     function isImage() {
-      return request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/octet-stream';
+      return request.resource.contentType.matches('image/.*');
     }
 
     function isPdf() {
@@ -26,43 +29,84 @@ service firebase.storage {
       return request.resource.size < maxMegabytes * 1024 * 1024;
     }
 
-    // User Profile Pictures & Banners (15MB Image Limit)
-    match /profile_images/{userId}/{allPaths=**} {
-      allow read: if isAuthenticated();
-      allow create, update, delete: if isOwner(userId) || isAuthenticated();
+    // Default deny all access
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
 
-    // Feed Posts Media (25MB Image Limit)
+    // User Profile Pictures & Banners (10MB Image Limit)
+    match /profile_images/{userId}/{allPaths=**} {
+      allow get: if isOwner(userId) || isAuthenticated();
+      allow list: if isAuthenticated();
+      allow create, update: if isOwner(userId) && isImage() && isUnderSize(10);
+      allow delete: if isOwner(userId);
+    }
+
+    // Feed Posts Media (15MB Image Limit)
     match /post_images/{ownerId}/{allPaths=**} {
       allow read: if isAuthenticated();
-      allow create, update, delete: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isOwner(ownerId) && isImage() && isUnderSize(15);
+      allow delete: if isOwner(ownerId);
     }
+    // Legacy one-level objects stay readable; no new unowned writes.
     match /post_images/{legacyFile} {
-      allow read, write: if isAuthenticated();
+      allow get: if isAuthenticated();
     }
 
     // Vault Resource Attachments (50MB PDF/Image Limit)
     match /vault_files/{ownerId}/{allPaths=**} {
       allow read: if isAuthenticated();
-      allow create, update, delete: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isOwner(ownerId) && (isPdf() || isImage()) && isUnderSize(50);
+      allow delete: if isOwner(ownerId);
     }
-    match /vault_files/{legacyFile} { allow read, write: if isAuthenticated(); }
-
+    match /vault_files/{legacyFile} { allow get: if isAuthenticated(); }
+    function projectMember(teamId) {
+      return isAuthenticated() &&
+        firestore.exists(/databases/(default)/documents/projects/$(teamId)) &&
+        request.auth.uid in firestore.get(/databases/(default)/documents/projects/$(teamId)).data.members;
+    }
     match /teams/{teamId}/attachments/{ownerId}/{fileId} {
-      allow read, write: if isAuthenticated();
+      allow get: if projectMember(teamId);
+      allow create: if projectMember(teamId) && isOwner(ownerId) && (isPdf() || isImage()) && isUnderSize(25);
+      allow delete: if isOwner(ownerId);
     }
     match /teams/{teamId}/banner/{ownerId}/{fileId} {
-      allow read, write: if isAuthenticated();
+      allow get: if projectMember(teamId);
+      allow create, update: if projectMember(teamId) && isOwner(ownerId) &&
+        firestore.get(/databases/(default)/documents/projects/$(teamId)).data.ownerId == ownerId &&
+        isImage() && isUnderSize(10);
+      allow delete: if isOwner(ownerId);
     }
     match /dare_media/{ownerId}/{fileId} {
-      allow read, write: if isAuthenticated();
+      allow get: if isAuthenticated();
+      allow create: if isAuthenticated() && isOwner(ownerId) &&
+        ((isImage() && isUnderSize(15)) ||
+        (request.resource.contentType in ['video/mp4','video/quicktime','video/webm'] && isUnderSize(100)));
+      allow delete: if isOwner(ownerId);
     }
+    // Private web DareDrop entries. The Android community proof feed is separate.
     match /daredrop-entries/{uid}/{dareId}/{entryId} {
-      allow read, write: if isAuthenticated();
+      allow get, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.auth.token.get('email_verified', false) == true
+        && dareId.matches('[1-6]')
+        && entryId.matches('[0-9a-f-]{36}')
+        && request.resource.size > 0
+        && request.resource.size <= 100 * 1024 * 1024
+        && request.resource.contentType in ['video/mp4', 'video/quicktime', 'video/webm']
+        && request.resource.contentDisposition == 'attachment';
     }
 
+    function isChatParticipant(chatId) {
+      return isAuthenticated()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.participants;
+    }
+
+    // Do not grant bucket listing or global signed-in access to private chat media.
     match /chat_media/{chatId}/{allPaths=**} {
-      allow read, write: if isAuthenticated();
+      allow get: if isChatParticipant(chatId);
+      allow create: if isChatParticipant(chatId) && isImage() && isUnderSize(25);
     }
   }
 }
